@@ -3,7 +3,7 @@ import { RIFT } from "../../../../game/src/content";
 import { AppError } from "../../../../game/src/http/AppError";
 import type { Db } from "../../db/db";
 import type { World } from "../../app";
-import { FIND_RIFT, OPEN_RIFT, SAVE_WALK } from "./rift.sql";
+import { FIND_RIFT, OPEN_RIFT, SAVE_WALK } from "./rift.sql.ts";
 
 /**
  * The daily rift. Walking is counted from the World's travel memory (the
