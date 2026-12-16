@@ -7,7 +7,7 @@ export default {
     rarity: "rare",
     icon: "honeycomb",
     description: "Sticky, golden, and the fungus loves it.",
-    stats: [{ label: "Does", value: "Spend 2 honey from this Run on the fungus. Harvesting it then rolls for something rare." }],
+    stats: [{ label: "Does", value: "Slather 2 honey on the fungus, from the hive if it has enough, else from this Run. Harvesting it then rolls for something rare." }],
     skill: "foraging",
     maxCharges: 20,
     targets: "self",

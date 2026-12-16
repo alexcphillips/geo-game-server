@@ -106,7 +106,7 @@ export type ForageStep =
      * which ends it. Ivy and hollows always go whole.
      */
     | { act: "harvest"; share?: number }
-    /** Slather the fungus with `cost` honey from this Run's haul: harvesting it then rolls for something rarer. */
+    /** Slather the fungus with `cost` honey, from the beehive on the tree if it holds enough, else from this Run's haul: harvesting it then rolls for something rarer. */
     | { act: "honey"; cost: number }
     /** Train the ivy over something else (`IVY_COVERS`). */
     | { act: "wrap" }

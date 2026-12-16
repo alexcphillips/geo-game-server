@@ -368,16 +368,23 @@ describe("what's on the tree", () => {
         assert.equal(after.growths["bracket-fungus"], 4);
     });
 
-    it("Honey Slather spends this Run's honey, and honeyed fungus rolls for something rarer", () => {
-        const state = living(["bracket-fungus"], ["honey-slather", "gentle-hands"]);
-        assert.throws(() => play(state, "honey-slather"), /honey from this Run/);
+    it("Honey Slather takes honey from the hive, or else the haul, and honeyed fungus rolls for something rarer", () => {
+        const bare = living(["bracket-fungus"], ["honey-slather"]);
+        assert.throws(() => play(bare, "honey-slather"), /Needs 2 honey/);
+        // No hive: this Run's honey instead.
+        assert.equal(play({ ...bare, haul: { honey: 3 } }, "honey-slather").haul.honey, 1);
+        const state = living(["bracket-fungus", "beehive"], ["honey-slather", "gentle-hands"]);
+        // Too little in the hive: the haul pays.
+        assert.equal(play({ ...state, growths: { ...state.growths, beehive: 1 }, haul: { honey: 2 } }, "honey-slather").haul.honey, undefined);
         let rare = 0;
         for (let seed = 0; seed < 40; seed++) {
-            let honied = play({ ...state, seed, haul: { honey: 3 } }, "honey-slather");
-            assert.equal(honied.haul.honey, 1);
+            let honied = play({ ...state, seed }, "honey-slather");
+            // 3 in the hive, 2 taken, and it makes 1 on its turn: it stays and fills again.
+            assert.equal(honied.growths.beehive, 2);
+            assert.equal(honied.haul.honey, undefined);
             assert.throws(() => play(honied, "honey-slather"), /Already slathered/);
             honied.growths["bracket-fungus"] = 6;
-            honied = play(honied, "gentle-hands");
+            honied = play(honied, "gentle-hands", "bracket-fungus");
             assert.ok(honied.haul["bracket-fungus"]! >= 6);
             if (honied.haul["amber-cap"] || honied.haul.kingcap) rare++;
         }

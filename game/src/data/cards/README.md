@@ -102,7 +102,7 @@ mostly animals and scares off a woodpecker. Only Chop-family cards make noise; t
 | `tap` | | Resin every turn's end from the tree's pool until it runs dry. Once per tree. |
 | `smoke` | `turns` | Calms the bees for `turns` turns after this one: they don't swarm, and harvesting the hive costs no extra Fatigue. Needs a hive and `wildlife: true`. |
 | `harvest` | `share` (1) | The growth the player aims at, or that much of it (0–1), or the open hollow (config `hollowLoot`, and its trait `drops`), plus the growth's `harvestFatigue` (config). Needs `wildlife: true`. |
-| `honey` | `cost` | Spends that much of this Run's honey on the fungus: harvesting it also rolls config `honied`. |
+| `honey` | `cost` | Slathers that much honey on the fungus: from the beehive on the tree if it holds enough (it stays, and fills again), else from this Run's haul. Harvesting it also rolls config `honied`. |
 | `wrap` | | Moves the ivy over the canopy, bark, fungus or grubs, as aimed. Nothing on the tree touches what it covers, nor can the player. |
 | `rattle` | `grubs` | Adds grubs, starting a colony if there's none. |
 | `watch` | `turns` | Everything living on the tree takes that many extra turns. |

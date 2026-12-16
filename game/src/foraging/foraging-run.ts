@@ -358,7 +358,7 @@ export function cantPlay(state: ForagingState, card: ForagingHandCard): string |
         if (step.act === "honey") {
             if (state.growths["bracket-fungus"] === undefined) return "No fungus to slather";
             if (state.honied) return "Already slathered";
-            if ((state.haul.honey ?? 0) < step.cost) return `Needs ${step.cost} honey from this Run`;
+            if ((state.growths.beehive ?? 0) < step.cost && (state.haul.honey ?? 0) < step.cost) return `Needs ${step.cost} honey, in the hive or from this Run`;
         }
         if (step.act === "wrap" && wrapTargets(state).length === 0) return "No ivy to train";
         if (step.act === "rattle" && state.growths["grub-colony"] === undefined && !hasRoom(state)) return "The tree's too busy";
@@ -514,10 +514,16 @@ function runStep(turn: Turn, step: ForageStep) {
             harvest(turn, step.share ?? 1);
             return;
         case "honey":
-            state.haul.honey = (state.haul.honey ?? 0) - step.cost;
-            if (state.haul.honey === 0) delete state.haul.honey;
+            // From the hive if it holds enough (it stays and fills again, and swarms later), else from this Run's haul.
+            if ((state.growths.beehive ?? 0) >= step.cost) {
+                state.growths.beehive = state.growths.beehive! - step.cost;
+                say(`${step.cost} ${name("honey")} from the hive: the fungus soaks it up`);
+            } else {
+                state.haul.honey = (state.haul.honey ?? 0) - step.cost;
+                if (state.haul.honey === 0) delete state.haul.honey;
+                say(`−${step.cost} ${name("honey")}: the fungus soaks it up`);
+            }
             state.honied = true;
-            say(`−${step.cost} ${name("honey")}: the fungus soaks it up`);
             return;
         case "wrap": {
             const cover = IVY_COVERS.find((id) => id === turn.target);
