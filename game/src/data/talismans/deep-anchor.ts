@@ -6,5 +6,5 @@ export default {
     rarity: "epic",
     icon: "anchor",
     description: "Too heavy to carry. Somehow you manage.",
-    effectText: ["Fishing XP +10%"],
+    modifiers: [{ stat: "fishingXp", kind: "percent", value: 0.1 }],
 } satisfies Talisman;

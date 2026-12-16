@@ -25,13 +25,19 @@ A stat is any name. These are the ones the game reads today:
 | `mending` | combat | Fraction: 0.1 = heals you receive are 10% bigger. Never food's own heals (a status a food applies, like Well Fed, is boosted). |
 | `magicFind` | combat rewards | Rare drops only: a loot-list or chest-offer chance under 5% × (1 + magicFind / 100), so +1 = 1% likelier, never past 5%. Commoner drops are untouched. |
 | `eelChance` `baitSaveChance` `seaCreatureChance` | fishing | Added to `config/fishing.ts` `baseOdds`. |
+| `fishingPower` | fishing | Flat: added to the rod's power and the fishing level. |
+| `foragingFatigue` | foraging | Flat: more Fatigue a fresh tree starts with (`config/foraging.ts` `fatigue`). |
 | `farmingFortune` | farming | Flat: each 100 adds a harvest's crops again (1000 = ×11); the leftover fraction is a chance of 1 more. Not seeds. |
+| `foragingFortune` | foraging | Flat, like `farmingFortune`: each 100 adds the fall's logs and branches again; the leftover fraction is a chance of 1 more. Clean Fell adds some. |
+| `miningFortune` | mining | Flat, like `farmingFortune`: each 100 adds an ore deposit's amount again; the leftover fraction is a chance of 1 more. Not special finds (geodes). |
+| `packCapacity` | mining | Flat: added to `run.pack.capacity` (config/mining.ts), the weight a cave Run's pack carries. |
+| `lampLight` | mining | Flat: added to `run.startLight` (config/mining.ts), the light a cave Run's lamp starts with and refills to. |
 | `pestChance` `mutationChance` | farming | Multipliers on 1: percent -0.25 = pests 25% less likely to arrive (forced swarms ignore it); +0.25 = every mutation 25% likelier to sprout (Coax too). |
-| `coinDrops` | combat rewards | Global (mayor) modifiers only. |
+| `coinDrops` | combat rewards | A multiplier: percent 0.25 = 25% more coins from a win. The mayor's, and the winner's own gear. |
+| `<skill>Xp` `allSkillXp` | all skill XP | Percent: `fishingXp` 0.1 = 10% more Fishing XP, `allSkillXp` = every skill. They add together; a leftover fraction is a chance of 1 more. The mayor's, gear, talismans and the active pet. |
 | `vendorPrices` | vendors | Global (mayor) modifiers only. |
 
-Any other name (e.g. `extraOreChance`) is allowed, but nothing reads it yet.
-That's how placeholder mayor perks work.
+Any other name is allowed, and does nothing until a rule reads it.
 
 ## Modifiers
 
@@ -131,6 +137,7 @@ All conditions in the list must hold. Use `any` for "or" and `not` for "not".
 | `cardHasTag` | `tag` | The card played carries the tag (e.g. `fire`). |
 | `foodHasTag` | `tag` | The food eaten carries the tag (e.g. `spicy`). |
 | `damageElement` | `element` | The damage is of this element. |
+| `crit` | | The damage was a critical hit (`damageTaken` only). |
 | `damageFromStatus` | `status`? | The damage comes from a status tick (any, or this one). |
 | `not` | `condition` | The inner condition doesn't hold. |
 | `any` | `conditions` | At least one holds. |

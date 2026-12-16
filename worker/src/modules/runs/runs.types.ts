@@ -29,11 +29,13 @@ export type RunRecord = {
     turn_deadline: number | null;
     /** Saves so far; the app drops a push older than what it shows. */
     version: number;
+    /** The last save, ms. */
+    updated_at: number;
 };
 
 /** A combat Run, read. */
 export type RunRow = Omit<RunRecord, "kind" | "enemy_ids" | "state" | "rewards" | "keeps_health"> & {
-    /** Fishing Runs share the table with their own state; code that may meet one checks `kind` first. */
+    /** Fishing and foraging Runs share the table with their own state; code that may meet one checks `kind` first. */
     kind: "combat";
     enemy_ids: string[];
     state: BattleState;

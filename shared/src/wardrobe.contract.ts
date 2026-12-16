@@ -10,13 +10,13 @@ import type { GeoEquipmentSlot } from "./content.contract";
  * character screen updates it. Switching works anywhere but mid-Run.
  *
  * Auto-swap wears the loadout tagged for an activity as that activity starts
- * (a fight, a cast), so fishing then fighting swaps gear and back without a
+ * (a fight, a cast, a tree), so fishing then fighting swaps gear and back without a
  * tap. More loadout slots are a bought upgrade.
  */
 
-export type GeoLoadoutActivity = "combat" | "fishing";
+export type GeoLoadoutActivity = "combat" | "fishing" | "foraging" | "mining";
 
-export const GEO_LOADOUT_ACTIVITIES: readonly GeoLoadoutActivity[] = ["combat", "fishing"];
+export const GEO_LOADOUT_ACTIVITIES: readonly GeoLoadoutActivity[] = ["combat", "fishing", "foraging", "mining"];
 
 /** Longest loadout name. */
 export const GEO_LOADOUT_NAME_MAX = 20;

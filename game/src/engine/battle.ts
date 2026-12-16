@@ -153,6 +153,9 @@ export function canPlayCard(state: BattleState, content: EngineContent, cardInst
 /** Why this card can't be played now, or null if it can. */
 function cardRefusal(ctx: Context, actor: Combatant, target: Combatant, card: CardDef, instance: CardInstance): string | null {
     if (instance.chargesLeft <= 0) return "That card has no charges left.";
+    if ((instance.cooldownLeft ?? 0) > 0) {
+        return `${card.name} is ready in ${instance.cooldownLeft} turn${instance.cooldownLeft === 1 ? "" : "s"}.`;
+    }
     if (!fitsWeapon(card, actor.weaponTags)) return `${card.name} needs a ${card.requiresWeapon!.join(" or ")} weapon.`;
     if (!fitsOffHand(card, actor.offHandTags)) return `${card.name} needs a ${card.requiresOffHand!.join(" or ")} in your off-hand.`;
     const event: BattleEvent = { type: "cardPlayed", actor: actor.id, target: target.id, card };
@@ -163,7 +166,8 @@ function cardRefusal(ctx: Context, actor: Combatant, target: Combatant, card: Ca
 }
 
 /**
- * The player eats one food from a lunchbox slot, which takes their turn, then
+ * The player eats one food from a lunchbox slot, which takes their turn (a
+ * `quick` food doesn't, once a turn), then
  * the battle runs until the player must decide again. Throws
  * `BattleRuleError` for an empty or missing slot, leaving the state untouched.
  */
@@ -173,7 +177,11 @@ export function eatFood(previous: BattleState, content: EngineContent, eat: { sl
         if (!packed || packed.quantity <= 0) throw new BattleRuleError("That lunchbox slot is empty.");
         const food = content.foods[packed.foodId];
         if (!food) throw new BattleRuleError(`Unknown food ${packed.foodId}.`);
+        if (food.quick && actor.ateQuick) throw new BattleRuleError("You've already had a quick bite this turn.");
         resolveFood(ctx, actor, food, packed);
+        if (!food.quick) return;
+        actor.ateQuick = true;
+        return "keepTurn";
     });
 }
 
@@ -245,12 +253,13 @@ function playerById(state: BattleState, actorId?: string): Combatant | undefined
  * The checks and running every player turn shares. `act` may throw a
  * `BattleRuleError`; it works on a copy, so a rejected turn changes nothing.
  * `actorId`: who's acting; it must be their turn (any player's, when absent).
+ * `act` returns "keepTurn" when the turn isn't used up.
  */
 function playerTurn(
     previous: BattleState,
     content: EngineContent,
     actorId: string | undefined,
-    act: (ctx: Context, actor: Combatant) => void,
+    act: (ctx: Context, actor: Combatant) => "keepTurn" | void,
 ): BattleResult {
     const state = structuredClone(previous);
     if (state.outcome !== "ongoing") throw new BattleRuleError("The battle is over.");
@@ -261,7 +270,8 @@ function playerTurn(
     }
 
     const ctx = makeContext(state, content);
-    act(ctx, actor);
+    const keepsTurn = act(ctx, actor) === "keepTurn" && isAlive(actor);
+    if (keepsTurn) return finish(ctx);
     if (state.outcome === "ongoing") endTurn(ctx, actor);
     advance(ctx);
     return finish(ctx);
@@ -332,6 +342,7 @@ function advance(ctx: Context): void {
         // Guard lasts until the bearer's next turn: it protects through the
         // other side's turn, then lapses.
         actor.guard = 0;
+        if (actor.ateQuick) actor.ateQuick = false;
         emit(ctx, { type: "turnStart", actor: actor.id });
         if (state.outcome !== "ongoing") return;
         if (!isAlive(actor)) {
@@ -381,6 +392,11 @@ function startRound(ctx: Context): void {
 
 function endTurn(ctx: Context, actor: Combatant): void {
     emit(ctx, { type: "turnEnd", actor: actor.id });
+
+    // Cooldowns count the player's own turns, skipped ones too.
+    for (const card of actor.hand ?? []) {
+        if (card.cooldownLeft) card.cooldownLeft -= 1;
+    }
 
     // Durations count the bearer's own turns.
     for (const status of [...actor.statuses]) {
@@ -538,6 +554,8 @@ function resolveCard(
 
     const chargeSpent = !played.freeCharge;
     if (chargeSpent) instance.chargesLeft -= 1;
+    // One more than the cooldown: the end of this turn counts the first off.
+    if (card.cooldown) instance.cooldownLeft = card.cooldown + 1;
     ctx.log.push({
         type: "cardPlayed",
         actor: actor.id,
@@ -571,7 +589,7 @@ type BattleEvent = {
     card?: CardDef;
     food?: FoodDef;
     /** beforeDamage / damageTaken. Mutable in beforeDamage. */
-    damage?: { amount: number; element: string; fromStatus?: string };
+    damage?: { amount: number; element: string; fromStatus?: string; crit?: boolean };
 };
 
 /** What listeners decided, read by whoever emitted the event. */
@@ -682,6 +700,8 @@ function conditionHolds(ctx: Context, condition: Condition, owner: Combatant, ev
             return event.damage?.element === condition.element;
         case "damageFromStatus":
             return event.damage?.fromStatus !== undefined && (condition.status ?? event.damage.fromStatus) === event.damage.fromStatus;
+        case "crit":
+            return event.damage?.crit ?? false;
         case "not":
             return !conditionHolds(ctx, condition.condition, owner, event);
         case "any":
@@ -914,7 +934,7 @@ function dealDamage(
             type: "damageTaken",
             actor: source.id,
             target: target.id,
-            damage: { amount, element: options.element, fromStatus: options.fromStatus },
+            damage: { amount, element: options.element, fromStatus: options.fromStatus, crit: options.crit },
         });
     }
 

@@ -9,6 +9,7 @@ export default {
     stats: [{ label: "Damage", value: "70% of Attack, twice" }],
     skill: "combat",
     maxCharges: 40,
+    cooldown: 1,
     targets: "enemy",
     requiresWeapon: ["dagger"],
     actions: [

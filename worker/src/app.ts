@@ -14,15 +14,20 @@ import { dungeonsRoutes } from "./modules/dungeons/dungeons.routes";
 import { farmingRoutes } from "./modules/farming/farming.routes";
 import { feedbackRoutes } from "./modules/feedback/feedback.routes";
 import { fishingRoutes } from "./modules/fishing/fishing.routes";
+import { foragingRoutes } from "./modules/foraging/foraging.routes";
 import { friendsRoutes } from "./modules/friends/friends.routes";
 import { inboxRoutes } from "./modules/inbox/inbox.routes";
 import { marketRoutes } from "./modules/market/market.routes";
 import { mayorRoutes } from "./modules/mayor/mayor.routes";
+import type { ChunkMemory } from "./modules/mining/chunk-memory";
+import { miningRoutes } from "./modules/mining/mining.routes";
 import { opsRoutes } from "./modules/ops/ops.routes";
 import { placesRoutes } from "./modules/places/places.routes";
 import { playerRoutes } from "./modules/player/player.routes";
 import { questsRoutes } from "./modules/quests/quests.routes";
+import { riftRoutes } from "./modules/rift/rift.routes";
 import { runsRoutes } from "./modules/runs/runs.routes";
+import { slayerRoutes } from "./modules/slayer/slayer.routes";
 import { suggestionsRoutes } from "./modules/suggestions/suggestions.routes";
 import { vendorsRoutes } from "./modules/vendors/vendors.routes";
 import { wardrobeRoutes } from "./modules/wardrobe/wardrobe.routes";
@@ -45,6 +50,8 @@ export type World = {
     travel: Map<string, TravelMemory>;
     /** Who's connected (and what they're doing), and pushes to them: realtime/hub.ts. */
     hub: SocketHub;
+    /** Cave chunks built for open mining Runs (modules/mining/chunk-memory.ts). */
+    caveChunks: ChunkMemory;
 };
 export type AppEnv = { Variables: { world: World; playerId?: string; role?: GeoRole } };
 
@@ -68,11 +75,15 @@ export function createApp(world: World) {
     app.route("/", placesRoutes);
     app.route("/", runsRoutes);
     app.route("/", fishingRoutes);
+    app.route("/", foragingRoutes);
+    app.route("/", riftRoutes);
+    app.route("/", miningRoutes);
     app.route("/", chestsRoutes);
     app.route("/", dungeonsRoutes);
     app.route("/", dungeonRunsRoutes);
     app.route("/", farmingRoutes);
     app.route("/", questsRoutes);
+    app.route("/", slayerRoutes);
     app.route("/", vendorsRoutes);
     app.route("/", craftingRoutes);
     app.route("/", marketRoutes);

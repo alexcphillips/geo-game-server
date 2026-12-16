@@ -6,6 +6,8 @@ export default {
     rarity: "common",
     icon: "fried-fish",
     description: "Charred skin, flaky middle.",
-    heal: 35,
+    heal: 15,
+    effectText: ["Well Fed: heals 8 at the start of each of your next 3 turns"],
     tags: ["fish"],
+    actions: [{ type: "applyStatus", to: "self", status: "well-fed" }],
 } satisfies Food;

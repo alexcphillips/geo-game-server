@@ -38,7 +38,7 @@ import type { Recipe } from "#geo/models";
 
 export default {
     id: "trout-skewers",
-    inputs: [{ itemId: "fish.trout", quantity: 2 }, { itemId: "oak-logs", quantity: 1 }],
+    inputs: [{ itemId: "fish.trout", quantity: 2 }, { itemId: "potato", quantity: 1 }],
     output: { itemId: "grilled-trout", quantity: 3 },
     skills: [{ skill: "cooking", level: 2 }],
     station: "cooking",

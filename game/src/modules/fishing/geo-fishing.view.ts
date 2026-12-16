@@ -1,21 +1,24 @@
 import type { GeoFishingOutcome, GeoFishingRunView } from "@geo/shared";
 import { CONTENT } from "../../content";
 import { fishItemId, qualityFishItemId } from "../../content/fishing";
-import { type FishingSetup, type FishingState } from "../../fishing/fishing-run";
+import { bitingNow, type CastBait, type FishingSetup, type FishingState } from "../../fishing/fishing-run";
 
 /**
  * A fishing Run as the app sees it. The fish's name and rarity stay hidden
  * until it lands, and only the fish's next move is sent unless the player is
  * reading the water.
  */
-export function toFishingView(id: string, state: FishingState, setup: FishingSetup): GeoFishingRunView {
+export function toFishingView(id: string, state: FishingState, setup: FishingSetup, nextBait: CastBait = null): GeoFishingRunView {
+    // Between casts, what can bite is what the next cast's bait would draw.
+    const between = state.phase === "ready" || state.phase === "over";
+    const baitState = between ? { activity: state.activity, baitItemId: nextBait?.itemId ?? null, scent: nextBait?.scent ?? 0 } : state;
     const fish = state.fishId ? CONTENT.fish[state.fishId] : undefined;
     const showFish = state.phase === "fight";
     const fight = state.fight && state.phase === "fight" ? state.fight : null;
 
     return {
         id,
-        tier: state.tier,
+        activity: state.activity ?? "calm",
         phase: state.phase,
         fish: showFish && fish ? { fishId: fish.id } : null,
         fight: fight && {
@@ -30,6 +33,7 @@ export function toFishingView(id: string, state: FishingState, setup: FishingSet
         baitItemId: state.baitItemId,
         power: setup.power,
         rod: { name: setup.rod.name, maxRarity: setup.rod.maxRarity, maxTier: setup.rod.maxTier },
+        conditions: { ...setup.conditions, biting: bitingNow(baitState, setup) },
     };
 }
 
@@ -52,6 +56,6 @@ function toOutcome(state: FishingState): GeoFishingOutcome | null {
         itemId: result.tier ? qualityFishItemId(fish.id, result.tier) : fishItemId(fish.id),
         how: result.how,
         turns: result.turns,
-        xp: fish.xp,
+        xp: result.xp ?? fish.xp,
     };
 }

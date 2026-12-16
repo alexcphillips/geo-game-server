@@ -4,10 +4,10 @@ export default {
     id: "spicy-ramen",
     name: "Spicy Ramen",
     rarity: "uncommon",
+    sellValue: 5,
     icon: "noodles",
     description: "Your eyes water. Your arms feel stronger.",
-    effectText: ["Spiced: Attack +20% for your next 3 turns"],
-    heal: 25,
+    effectText: ["Attack +20%"],
     tags: ["spicy"],
-    actions: [{ type: "applyStatus", to: "self", status: "spiced" }],
+    meal: { modifiers: [{ stat: "attack", kind: "percent", value: 0.2 }] },
 } satisfies Food;

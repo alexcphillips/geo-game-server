@@ -6,5 +6,5 @@ export default {
     rarity: "legendary",
     icon: "gem-pendant",
     description: "Older than the town. Older than the hill the town sits on.",
-    effectText: ["All skill XP +5%"],
+    modifiers: [{ stat: "allSkillXp", kind: "percent", value: 0.05 }],
 } satisfies Talisman;

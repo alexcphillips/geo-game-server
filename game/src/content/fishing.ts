@@ -1,4 +1,4 @@
-import type { GeoFishIntent, GeoQualityTier } from "@geo/shared";
+import type { GeoFarmWeather, GeoFishIntent, GeoFishTime, GeoQualityTier } from "@geo/shared";
 import type { Rarity } from "./content.types";
 import type { FISH_TRAITS } from "./data.schema";
 
@@ -16,6 +16,16 @@ import type { FISH_TRAITS } from "./data.schema";
 
 export type FishTrait = (typeof FISH_TRAITS)[number];
 
+/** Each trait's name and rule, for the fish's item page and the fight. */
+export const FISH_TRAIT_TEXT: Record<FishTrait, { name: string; text: string }> = {
+    slippery: { name: "Slippery", text: "Tension drops by 1 every turn." },
+    linebreaker: { name: "Line-Breaker", text: "Its Thrash adds 2 more Tension." },
+    deepdiver: { name: "Deep Diver", text: "Your progress is halved until it's Exhausted." },
+    skittish: { name: "Skittish", text: "End a turn with the line straining and it Runs next." },
+    acrobat: { name: "Acrobat", text: "A Jump on a slack line throws the hook, unless it's Hooked." },
+    bulldog: { name: "Bulldog", text: "Its Dive takes back three times the line." },
+};
+
 export type FishDef = {
     id: string;
     name: string;
@@ -28,6 +38,12 @@ export type FishDef = {
     /** How often it picks each move. */
     moves: Record<GeoFishIntent, number>;
     traits: FishTrait[];
+    /** Empty: any time. */
+    times: GeoFishTime[];
+    /** Empty: any weather. */
+    weather: GeoFarmWeather[];
+    /** Bait item ids it goes for. */
+    baits: string[];
     icon: string;
     description: string;
     /** Fishing XP for landing one. */
@@ -35,7 +51,7 @@ export type FishDef = {
 };
 
 /** A rod's fishing numbers: see `Rod` in `#geo/models`. */
-export type RodStats = { power: number; line: number; maxRarity: Rarity; maxTier: GeoQualityTier | null };
+export type RodStats = { power: number; line: number; maxRarity: Rarity; maxTier: GeoQualityTier | null; stretch?: number };
 /** The rod a cast uses: the equipped rod item's name and numbers. */
 export type RodDef = RodStats & { name: string };
 

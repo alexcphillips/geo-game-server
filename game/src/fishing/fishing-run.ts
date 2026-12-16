@@ -1,21 +1,26 @@
 import type {
+    GeoFarmWeather,
     GeoFishIntent,
+    GeoFishTime,
     GeoFishingAction,
     GeoFishingPhase,
+    GeoFishingActivity,
     GeoFishingStatuses,
-    GeoFishingTier,
     GeoQualityTier,
 } from "@geo/shared";
-import { GEO_QUALITY_TIERS } from "@geo/shared";
+import { GEO_FISH_TIMES, GEO_QUALITY_TIERS } from "@geo/shared";
 import type { Rarity } from "../content/content.types";
 import {
+    ACTIVITY_BOOST,
     FISHING_TUNING,
+    LIKED_BAIT,
     PAR_TURNS,
     RARITY_DIFFICULTY,
     RARITY_POWER,
     RARITY_WEIGHT,
+    SCENT_BOOST,
     SEA_CREATURES,
-    WATER_RARITIES,
+    TIMES_OF_DAY,
 } from "../content";
 import { RARITIES } from "../content/data.schema";
 import { isFishingCardId, type FishDef, type FishingCardId, type RodDef } from "../content/fishing";
@@ -55,7 +60,8 @@ export type FishingFight = {
 };
 
 export type FishingResult =
-    | { kind: "landed"; fishId: string; tier: GeoQualityTier | null; how: string; turns: number }
+    /** `xp`: what the catch's XP came to with bonuses, set by the repository. */
+    | { kind: "landed"; fishId: string; tier: GeoQualityTier | null; how: string; turns: number; xp?: number }
     | { kind: "lost"; reason: string; turns: number }
     /** The cast ends here; the repository starts the creature's combat Run. */
     | { kind: "creature"; enemyId: string };
@@ -65,7 +71,8 @@ export type FishingState = {
     kind: "fishing";
     seed: number;
     draws: number;
-    tier: GeoFishingTier;
+    /** The spot's activity when the Run opened, kept for the whole Run. Unset in a Run saved before activity counted: calm. */
+    activity?: GeoFishingActivity;
     phase: GeoFishingPhase;
     fishId: string | null;
     /** The enemy on the line in the `creature` phase. */
@@ -78,6 +85,10 @@ export type FishingState = {
     /** The bait on the hook this cast. */
     baitItemId: string | null;
     chum: boolean;
+    /** The bait's Scent this cast; 0 with a bare hook. Unset in Runs saved before it: 1. */
+    scent?: number;
+    /** The player's clock: minutes east of UTC, for the time of day. */
+    utcOffsetMinutes?: number;
 };
 
 /** What a step needs to know about the player, worked out by the repository. */
@@ -88,21 +99,38 @@ export type FishingSetup = {
     /** 0–1, with every modifier applied (`fishingOdds`). */
     seaCreatureChance: number;
     fish: Record<string, FishDef>;
+    /** The time and weather now: which fish can bite. */
+    conditions: FishingConditions;
 };
+
+export type FishingConditions = { time: GeoFishTime; weather: GeoFarmWeather };
+
+/** The time of day at `now` on a clock `utcOffsetMinutes` east of UTC. */
+export function timeOfDay(now: number, utcOffsetMinutes = 0): GeoFishTime {
+    const hour = (((now / 3_600_000 + utcOffsetMinutes / 60) % 24) + 24) % 24;
+    // The latest start at or before this hour; before the first, the last one wraps round (night).
+    const starts = [...GEO_FISH_TIMES].sort((a, b) => TIMES_OF_DAY[a] - TIMES_OF_DAY[b]);
+    const time = [...starts].reverse().find((t) => TIMES_OF_DAY[t] <= hour) ?? starts[starts.length - 1]!;
+    return time;
+}
+
+/** Whether a fish bites in these conditions. */
+export const bitesIn = (fish: FishDef, { time, weather }: FishingConditions) =>
+    (fish.times.length === 0 || fish.times.includes(time)) && (fish.weather.length === 0 || fish.weather.includes(weather));
 
 /**
  * What casting needs from the bait slots: the bait used, or null for a bare
  * hook. Bait is optional: a bare hook only hooks commons, never a sea
  * creature, and never lands a quality catch.
  */
-export type CastBait = { itemId: string; chum: boolean } | null;
+export type CastBait = { itemId: string; chum: boolean; scent: number } | null;
 
-export function newFishingState(tier: GeoFishingTier, hand: FishingHandCard[], seed: number): FishingState {
+export function newFishingState(activity: GeoFishingActivity, hand: FishingHandCard[], seed: number): FishingState {
     return {
         kind: "fishing",
         seed,
         draws: 0,
-        tier,
+        activity,
         phase: "ready",
         fishId: null,
         creatureId: null,
@@ -184,13 +212,14 @@ function cast(state: FishingState, bait: CastBait): FishingState {
         result: null,
         baitItemId: bait?.itemId ?? null,
         chum: bait?.chum ?? false,
+        scent: bait?.scent ?? 0,
         message: "The bobber plunges under!",
     };
 }
 
 function strike(state: FishingState, setup: FishingSetup, rng: Rng): FishingState {
     if (state.phase !== "waiting") throw new FishingRuleError("Nothing to strike at");
-    const creatures = SEA_CREATURES[state.tier];
+    const creatures = SEA_CREATURES;
     const creatureChance = Math.min(1, setup.seaCreatureChance * (state.chum ? 3 : 1));
     if (state.baitItemId && creatures.length > 0 && rng.next() < creatureChance) {
         const weights = Object.fromEntries(creatures.map((c) => [c.enemyId, c.weight])) as Record<string, number>;
@@ -198,26 +227,60 @@ function strike(state: FishingState, setup: FishingSetup, rng: Rng): FishingStat
         return { ...state, phase: "creature", creatureId, message: "The water goes still. The line pulls sideways…" };
     }
 
-    const fish = randomFish(state.tier, state.baitItemId ? setup.rod.maxRarity : "common", setup, rng);
+    const fish = randomFish(state, setup, rng);
     return startFight({ ...state, fishId: fish.id }, setup, rng);
 }
 
-/** The rarities that can bite: the water's, up to the rod's rarest. Every rod hooks commons. */
-/** Rarities that can bite: the water's, capped by the rod (or "common" for a bare hook). */
-export function biteRarities(tier: GeoFishingTier, maxRarity: Rarity): Rarity[] {
-    const cap = RARITIES.indexOf(maxRarity);
-    const allowed = WATER_RARITIES[tier].filter((rarity) => RARITIES.indexOf(rarity) <= cap);
-    return allowed.length > 0 ? allowed : ["common"];
+/**
+ * Every fish that can bite this cast, with its weight. Each rarity's weight
+ * is shared among its fish biting now (so a rarity with none biting drops
+ * out); Scent past 1 makes the rarer ones likelier, and a fish with a bait it
+ * goes for on the hook is likelier still, and a lively spot (its activity)
+ * makes the rarer ones likelier again. A bare hook hooks commons only. The
+ * rod's stretch lets the rarity just past its cap bite now and then.
+ */
+export function biteWeights(state: Pick<FishingState, "activity" | "baitItemId" | "scent">, setup: FishingSetup): [FishDef, number][] {
+    const bare = !state.baitItemId;
+    const cap = bare ? 0 : RARITIES.indexOf(setup.rod.maxRarity);
+    const stretch = bare ? 0 : (setup.rod.stretch ?? 0);
+    const scent = state.scent ?? 1;
+    const biting = Object.values(setup.fish).filter((fish) => bitesIn(fish, setup.conditions));
+    const out: [FishDef, number][] = [];
+    const lively = ACTIVITY_BOOST[state.activity ?? "calm"];
+    for (const rarity of RARITIES) {
+        const index = RARITIES.indexOf(rarity);
+        const reach = index <= cap ? 1 : index === cap + 1 ? stretch : 0;
+        const pool = biting.filter((fish) => fish.rarity === rarity);
+        if (reach <= 0 || pool.length === 0) continue;
+        const boost = rarity === "common" ? 1 : (1 + SCENT_BOOST * Math.max(0, scent - 1)) * lively;
+        for (const fish of pool) {
+            const liked = state.baitItemId && fish.baits.includes(state.baitItemId) ? LIKED_BAIT : 1;
+            out.push([fish, (RARITY_WEIGHT[rarity] * reach * boost * liked) / pool.length]);
+        }
+    }
+    return out;
 }
 
-function randomFish(tier: GeoFishingTier, maxRarity: Rarity, setup: FishingSetup, rng: Rng): FishDef {
-    const allowed = biteRarities(tier, maxRarity);
-    const weights = Object.fromEntries(allowed.map((rarity) => [rarity, RARITY_WEIGHT[rarity]])) as Record<Rarity, number>;
-    const rarity = pickWeighted(weights, rng.next());
-    const pool = Object.values(setup.fish).filter((fish) => fish.rarity === rarity);
-    const fallback = Object.values(setup.fish)[0];
-    if (!fallback) throw new Error("No fish in the content");
-    return pool[Math.floor(rng.next() * pool.length)] ?? fallback;
+/** The fish ids that can bite now, by `biteWeights`. */
+export const bitingNow = (state: Pick<FishingState, "activity" | "baitItemId" | "scent">, setup: FishingSetup) =>
+    biteWeights(state, setup).map(([fish]) => fish.id);
+
+/** Rarities that can bite: every one up to the rod's cap. */
+export function biteRarities(maxRarity: Rarity): Rarity[] {
+    return RARITIES.slice(0, RARITIES.indexOf(maxRarity) + 1);
+}
+
+function randomFish(state: FishingState, setup: FishingSetup, rng: Rng): FishDef {
+    const weights = biteWeights(state, setup);
+    // Nothing biting (no fish at all suits the hour): the commonest fish there is.
+    const fallback = Object.values(setup.fish).sort((a, b) => RARITIES.indexOf(a.rarity) - RARITIES.indexOf(b.rarity))[0];
+    if (weights.length === 0) {
+        if (!fallback) throw new Error("No fish in the content");
+        return fallback;
+    }
+    const byId = Object.fromEntries(weights.map(([fish, weight]) => [fish.id, weight])) as Record<string, number>;
+    const id = pickWeighted(byId, rng.next());
+    return weights.find(([fish]) => fish.id === id)![0];
 }
 
 function intentWeights(fight: FishingFight, fish: FishDef): Record<GeoFishIntent, number> {
@@ -370,6 +433,7 @@ function playCard(state: FishingState, inventoryId: string, setup: FishingSetup,
     }
 
     // The fish makes the move it showed.
+    const slackBefore = f.tension < f.zoneLow;
     const strength = fish.strength * (f.exhausted ? 0.5 : 1) * (f.frenzy ? 1.2 : 1);
     switch (intent) {
         case "run":
@@ -380,7 +444,7 @@ function playCard(state: FishingState, inventoryId: string, setup: FishingSetup,
             f.tension += 4 * strength + (fish.traits.includes("linebreaker") ? 2 : 0);
             break;
         case "dive":
-            f.distance += 0.5 * strength;
+            f.distance += 0.5 * strength * (fish.traits.includes("bulldog") && !f.exhausted ? 3 : 1);
             f.tension += 2 * strength;
             break;
         case "rest":
@@ -388,6 +452,10 @@ function playCard(state: FishingState, inventoryId: string, setup: FishingSetup,
             break;
         case "jump":
             f.tension -= 3 * strength;
+            if (fish.traits.includes("acrobat") && slackBefore && f.statuses.hooked <= 0 && !f.exhausted) {
+                say(`It ${INTENT_VERBS[intent]}`);
+                return over(state, { kind: "lost", reason: "It leapt on a slack line and threw the hook.", turns: f.turn });
+            }
             break;
     }
     if (fish.traits.includes("slippery")) f.tension -= 1;
@@ -439,11 +507,17 @@ function playCard(state: FishingState, inventoryId: string, setup: FishingSetup,
         message = "Frenzy! It fights harder.";
     }
 
+    // A skittish fish left straining bolts: its next move is a Run.
+    const spooked = fish.traits.includes("skittish") && !f.exhausted && f.tension > f.zoneHigh;
     for (const key of ["hooked", "reading", "focus", "tired"] as const) {
         if (f.statuses[key] > 0) f.statuses[key]--;
     }
     f.intents.shift();
     f.intents.push(pickWeighted(intentWeights(f, fish), rng.next()));
+    if (spooked && f.intents[0] !== "run") {
+        f.intents[0] = "run";
+        say("It's spooked: it'll Run");
+    }
     if (f.turn >= FISHING_TUNING.maxTurns) return over(state, { kind: "lost", reason: "It wore you out.", turns: f.turn });
 
     return { ...state, message };

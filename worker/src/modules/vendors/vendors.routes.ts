@@ -13,3 +13,6 @@ vendorsRoutes.post(GEO_API_PATHS.vendors.sell, auth, vendorsController.sell);
 vendorsRoutes.post(GEO_API_PATHS.vendors.reforge, auth, vendorsController.reforge);
 vendorsRoutes.post(GEO_API_PATHS.vendors.petUpgrade, auth, vendorsController.upgradePet);
 vendorsRoutes.post(GEO_API_PATHS.vendors.collectPetUpgrade, auth, vendorsController.collectPetUpgrade);
+vendorsRoutes.post(GEO_API_PATHS.vendors.museumDonate, auth, vendorsController.museumDonate);
+vendorsRoutes.post(GEO_API_PATHS.vendors.museumTakeBack, auth, vendorsController.museumTakeBack);
+vendorsRoutes.post(GEO_API_PATHS.vendors.fillet, auth, vendorsController.fillet);

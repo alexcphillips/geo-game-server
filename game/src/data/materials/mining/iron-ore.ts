@@ -7,4 +7,5 @@ export default {
     icon: "ore",
     description: "Raw ore from an industrial yard. Smelts into iron bars.",
     skill: "mining",
+    weight: 2,
 } satisfies Material;

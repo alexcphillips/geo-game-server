@@ -1,4 +1,6 @@
 import {
+    GEO_MEAL_FIGHTS,
+    GEO_SUPPLY_START_SLOTS,
     geoSkillLevel,
     type GeoBait,
     type GeoCamp,
@@ -6,12 +8,15 @@ import {
     type GeoEquipmentSlot,
     type GeoHealth,
     type GeoInventoryEntry,
+    type GeoLoadoutActivity,
     type GeoLunchbox,
+    type GeoMeal,
     type GeoMeResponse,
     type GeoPetUpgrade,
     type GeoPlayer,
     type GeoPoint,
     type GeoSavedHand,
+    type GeoSupplyPack,
 } from "@geo/shared";
 import { CONTENT, GAME_CONFIG } from "../../../../game/src/content";
 import { isStackable } from "../../../../game/src/content/content.types";
@@ -20,9 +25,11 @@ import { AppError } from "../../../../game/src/http/AppError";
 import { campMovableAt, currentHealth } from "../../../../game/src/modules/player/geo-camp.rules";
 import { activePetModifierSources, NEW_PET, petOf, petState, petXpFrom, type PetCopy } from "../../../../game/src/pets/pets";
 import { maxHealthFrom, ownModifiersFrom } from "../../../../game/src/world/modifiers";
+import { boostedXp } from "../../../../game/src/world/skill-xp";
 import { statSheet } from "../../../../game/src/world/stat-sheet";
 import type { Db } from "../../db/db";
 import { globalModifiers } from "../mayor/mayor.repository";
+import { findMuseum } from "../museum/museum.repository";
 import { findWardrobe } from "../wardrobe/wardrobe.repository";
 import * as sql from "./player.sql.ts";
 import type {
@@ -175,10 +182,14 @@ export function findMe(db: Db, playerId: string): GeoMeResponse | null {
         savedHands: savedHands.map(toSavedHand),
         lunchbox: { slots: state.lunchbox_slots, contents: slotsOf(db.all<SlotRow>(sql.FIND_LUNCHBOX, playerId)) },
         bait: { slots: state.bait_slots, contents: slotsOf(db.all<SlotRow>(sql.FIND_BAIT, playerId)) },
+        supplies: { slots: state.supply_slots, contents: slotsOf(db.all<SlotRow>(sql.FIND_SUPPLY_PACK, playerId)) },
+        meal: toMeal(state),
         health: { current: currentHealth(state.health, max), max },
         camp: toCamp(state),
         activePet: activePet?.id ?? null,
         petUpgrade: petUpgrade && toPetUpgrade(petUpgrade),
+        fishLog: db.all<{ item_id: string }>(sql.FIND_FISH_LOG, playerId).map((row) => row.item_id),
+        museum: findMuseum(db, playerId),
         heldItemRemovalCost: GAME_CONFIG.pets.heldItemRemovalCost,
         stats: statSheet({
             worn: worn.map((row) => ({ itemId: row.item_id, reforge: row.reforge })),
@@ -186,6 +197,7 @@ export function findMe(db: Db, playerId: string): GeoMeResponse | null {
             pet: activePetModifierSources(activePet ?? undefined),
             combatLevel: geoSkillLevel(combatXp),
             globalModifiers: global,
+            mealModifiers: mealModifiers(toMeal(state)),
         }),
         wardrobe: findWardrobe(db, playerId),
     };
@@ -236,6 +248,11 @@ export function takePetUpgrade(db: Db, playerId: string): PetUpgradeRecord | nul
     return db.one<PetUpgradeRecord>(sql.DELETE_PET_UPGRADE, playerId) ?? null;
 }
 
+/** Fills a fish log entry; false when it was filled already. */
+export function fillFishLog(db: Db, playerId: string, itemId: string): boolean {
+    return db.one(sql.INSERT_FISH_LOG, playerId, itemId, Date.now()) !== undefined;
+}
+
 /** Health carried between fights, against max health from the player's gear now. */
 export function findHealth(db: Db, playerId: string): GeoHealth {
     const max = playerMaxHealth(db, playerId);
@@ -245,6 +262,51 @@ export function findHealth(db: Db, playerId: string): GeoHealth {
 /** Saves health between fights; at or above max it's stored as full. */
 export function setHealth(db: Db, playerId: string, health: number, max: number) {
     db.run(sql.SET_HEALTH, health >= max ? null : Math.max(1, Math.round(health)), playerId);
+}
+
+function toMeal(state: PlayerStateRow): GeoMeal | null {
+    const item = state.meal_item_id === null ? undefined : CONTENT.items[state.meal_item_id];
+    if (item?.kind !== "consumable" || !item.meal || state.meal_fights_left <= 0) return null;
+    return { itemId: item.id, activity: item.meal.activity ?? "combat", fightsLeft: state.meal_fights_left };
+}
+
+function mealModifiers(meal: GeoMeal | null): StatModifier[] {
+    const item = meal ? CONTENT.items[meal.itemId] : undefined;
+    return item?.kind === "consumable" ? (item.meal?.modifiers ?? []) : [];
+}
+
+/** The camp meal in effect, or null: none eaten, or its fights are used up. */
+export function findMeal(db: Db, playerId: string): GeoMeal | null {
+    const state = findState(db, playerId);
+    return state ? toMeal(state) : null;
+}
+
+/** A meal just eaten, replacing any in effect, with its full uses. The caller takes the item. */
+export function setMeal(db: Db, playerId: string, itemId: string) {
+    const item = CONTENT.items[itemId];
+    const lasts = item?.kind === "consumable" ? (item.meal?.lasts ?? GEO_MEAL_FIGHTS) : GEO_MEAL_FIGHTS;
+    db.run(sql.SET_MEAL, itemId, lasts, playerId);
+}
+
+/** One of the meal's fights has started. */
+export function spendMealFight(db: Db, playerId: string) {
+    db.run(sql.USE_MEAL_FIGHT, playerId);
+}
+
+/** The meal in effect if it's for `activity`, else null: a meal only counts in its own activity. */
+export function findMealFor(db: Db, playerId: string, activity: GeoLoadoutActivity): GeoMeal | null {
+    const meal = findMeal(db, playerId);
+    return meal?.activity === activity ? meal : null;
+}
+
+/** The modifiers a meal for `activity` adds there: none for a meal meant for something else. */
+export function mealModifiersFor(db: Db, playerId: string, activity: GeoLoadoutActivity): StatModifier[] {
+    return mealModifiers(findMealFor(db, playerId, activity));
+}
+
+/** A trip, tree or cast of `activity` has started: spends one use of a meal for it. */
+export function spendMealOn(db: Db, playerId: string, activity: GeoLoadoutActivity) {
+    if (findMealFor(db, playerId, activity)) db.run(sql.USE_MEAL_FIGHT, playerId);
 }
 
 function toCamp(state: PlayerStateRow): GeoCamp | null {
@@ -337,6 +399,25 @@ export function clearBaitSlot(db: Db, playerId: string, slot: number) {
     db.run(sql.DELETE_BAIT_SLOT, playerId, slot);
 }
 
+/** How many supply slots the player has unlocked, and what's packed in them. */
+export function findSupplyPack(db: Db, playerId: string): GeoSupplyPack {
+    return { slots: findState(db, playerId)?.supply_slots ?? GEO_SUPPLY_START_SLOTS, contents: slotsOf(db.all<SlotRow>(sql.FIND_SUPPLY_PACK, playerId)) };
+}
+
+export function setSupplySlot(db: Db, playerId: string, slot: number, itemId: string, quantity: number) {
+    db.run(sql.UPSERT_SUPPLY_SLOT, playerId, slot, itemId, quantity);
+}
+
+/** Uses up one packed supply in a cave; throws when none is packed. */
+export function useSupply(db: Db, playerId: string, itemId: string) {
+    const row = db.one(sql.USE_SUPPLY, playerId, itemId) ?? db.one(sql.USE_LAST_SUPPLY, playerId, itemId);
+    if (!row) throw AppError.badRequest("That supply is no longer packed");
+}
+
+export function clearSupplySlot(db: Db, playerId: string, slot: number) {
+    db.run(sql.DELETE_SUPPLY_SLOT, playerId, slot);
+}
+
 function toSavedHand(row: SavedHandRow): GeoSavedHand {
     return {
         id: row.id,
@@ -410,6 +491,7 @@ export type CoinReason =
     | "quest-reward"
     | "chest-open"
     | "run-defeat"
+    | "mining-death"
     | GeoDeathCause
     | "vendor-buy"
     | "farm-tile"
@@ -428,7 +510,8 @@ export type CoinReason =
     | "admin-grant"
     | "bank-deposit"
     | "bank-withdraw"
-    | "wardrobe-slot";
+    | "wardrobe-slot"
+    | "slayer-start";
 
 /** Sets one owned copy's reforge. */
 export function setReforge(db: Db, playerId: string, inventoryId: string, reforgeId: string) {
@@ -513,8 +596,19 @@ export function findSkillLevels(db: Db, playerId: string): Record<string, number
     return Object.fromEntries(rows.map((row) => [row.skill, geoSkillLevel(row.xp)]));
 }
 
-/** Adds skill XP, and the active pet's share of it (pets/pets.ts petXpFrom). */
-export function addSkillXp(db: Db, playerId: string, skill: string, amount: number) {
+/**
+ * Skill XP the player earned, with their XP bonuses (talismans, gear, the
+ * mayor). Returns what it came to, for showing them.
+ */
+export function addSkillXp(db: Db, playerId: string, skill: string, amount: number): number {
+    if (amount <= 0) return 0;
+    const earned = boostedXp(skill, amount, playerModifiers(db, playerId), Math.random);
+    grantSkillXp(db, playerId, skill, earned);
+    return earned;
+}
+
+/** Adds exactly this much skill XP, and the active pet's share of it (pets/pets.ts petXpFrom). */
+export function grantSkillXp(db: Db, playerId: string, skill: string, amount: number) {
     if (amount <= 0) return;
     db.run(sql.ADD_SKILL_XP, playerId, skill, amount);
 

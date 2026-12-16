@@ -37,6 +37,8 @@ export type PlayerLoadout = {
     globalModifiers?: StatModifier[];
     /** 1–50: each level adds GEO_COMBAT_DAMAGE_PER_LEVEL to all damage dealt. */
     combatLevel?: number;
+    /** The camp meal in effect, by item id: it counts like gear. */
+    meal?: string | null;
 };
 
 /**
@@ -63,6 +65,11 @@ export function playerCombatant(loadout: PlayerLoadout, content: GameContent, id
         if (item.kind === "equipment" && item.weapon) weaponTags = [item.weapon.type, item.weapon.style];
         if (item.kind === "equipment" && item.offHand) offHandTags.push(item.offHand.type);
     }
+    const meal = loadout.meal ? content.items[loadout.meal] : undefined;
+    if (meal?.kind === "consumable" && meal.meal) {
+        modifiers.push(...(meal.meal.modifiers ?? []));
+        effects.push(...(meal.meal.effects ?? []));
+    }
     // No weapon: fists (`data/config/weapons.ts`).
     if (!weaponTags) {
         const { unarmed } = GAME_CONFIG.weapons;
@@ -85,8 +92,21 @@ export function playerCombatant(loadout: PlayerLoadout, content: GameContent, id
     };
 }
 
-/** An enemy as a combatant. `index` keeps ids unique when several fight. */
-export function enemyCombatant(enemyId: string, index: number, content: GameContent): CombatantSetup {
+/**
+ * What every dungeon and Slayer boss has on top of its own rules: Burning, a share of max
+ * health, would shred them, so they take a third of it (1% a stack, not 3%).
+ */
+export const BOSS_EFFECTS: EffectDef[] = [
+    {
+        id: "boss.burn-resistance",
+        trigger: { event: "beforeDamage", as: "target" },
+        conditions: [{ type: "damageFromStatus", status: "burning" }],
+        actions: [{ type: "modifyDamage", multiply: 1 / 3 }],
+    },
+];
+
+/** An enemy as a combatant. `index` keeps ids unique when several fight. `isBoss`: a dungeon's or Slayer boss. */
+export function enemyCombatant(enemyId: string, index: number, content: GameContent, isBoss = false): CombatantSetup {
     const enemy = content.enemies[enemyId];
     if (!enemy) throw new Error(`Unknown enemy "${enemyId}"`);
     return {
@@ -95,7 +115,7 @@ export function enemyCombatant(enemyId: string, index: number, content: GameCont
         name: enemy.name,
         baseStats: enemy.stats,
         modifiers: [],
-        effects: enemy.effects ?? [],
+        effects: [...(enemy.effects ?? []), ...(isBoss ? BOSS_EFFECTS : [])],
         moves: enemy.moves,
         barrier: enemy.barrier,
     };

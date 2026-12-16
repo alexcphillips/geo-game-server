@@ -7,7 +7,7 @@ import * as wardrobeRepository from "../wardrobe/wardrobe.repository";
 /**
  * What every new player starts with (`data/config/starter-kit.ts`): items,
  * saved loadouts (the first worn), a first hand for each listed skill, and
- * the lunchbox and bait packed. Inside the sign-up transaction.
+ * the lunchbox, bait and supplies packed. Inside the sign-up transaction.
  */
 export function grantStarterKit(db: Db, playerId: string) {
     const kit = GAME_CONFIG["starter-kit"];
@@ -34,4 +34,5 @@ export function grantStarterKit(db: Db, playerId: string) {
 
     for (const [slot, { itemId, quantity }] of kit.lunchbox.entries()) playerRepository.setLunchboxSlot(db, playerId, slot, itemId, quantity);
     for (const [slot, { itemId, quantity }] of kit.bait.entries()) playerRepository.setBaitSlot(db, playerId, slot, itemId, quantity);
+    for (const [slot, { itemId, quantity }] of kit.supplies.entries()) playerRepository.setSupplySlot(db, playerId, slot, itemId, quantity);
 }

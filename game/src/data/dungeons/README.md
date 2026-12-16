@@ -4,13 +4,13 @@ Raid-style boss fights. Any POI opens the dungeon menu: one worldwide list of
 lobbies. A player at a POI creates a lobby for a dungeon, others join, and when
 the host starts it everyone in it goes in at once. There's no countdown.
 
-A dungeon with layouts in `dungeon-layouts/` is a map: each player walks
-their own rolled copy for now, room by room, to the boss, and its chests
+A dungeon with layouts in `dungeon-layouts/` is a map: the party walks one
+shared rolled map, room by room, to the boss, and its chests
 come from the score. Room fights drop their enemies' usual loot, coins and
 XP, so a dungeon-only enemy can drop gear; there's more in loot rooms and
 the end chests. A dungeon without layouts is a lone boss fight with the
-boss's usual loot, coins and XP. Shared party maps, and scaling to the
-party's size, come later. A death in a dungeon never costs coins.
+boss's usual loot, coins and XP. Scaling to the party's size isn't
+built. A death in a dungeon never costs coins.
 
 A dungeon is only offered once the app has its boss's sprite, as with spawns.
 

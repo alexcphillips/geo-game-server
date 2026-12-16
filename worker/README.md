@@ -13,7 +13,9 @@ src/
 ├── jobs.ts         what the alarm runs, by `due` key: turn clocks, dungeon wakes, auction ends, the election, farm weeks, cleanup
 ├── db/db.ts        Db: all / one / run / transaction (nested = savepoint) / afterCommit; counts rows read and written
 ├── db/schema.ts    numbered migrations, run when the World starts (2: every game table; 3: `due`; 4: a narrower runs index;
-│                   5: the Market's singles index and seller-delete refund trigger; 6: `gone`, when a party member dropped)
+│                   5: the Market's singles index and seller-delete refund trigger; 6: `gone`, when a party member dropped;
+│                   7: `foraging_trees`, and loadouts taggable for foraging; 8: `caves` and `cave_chunks`; 9: loadouts taggable for mining;
+│                   10: `cave_knowledge`; 11: `supply_pack` and `players.supply_slots`; 13: `fish_log`)
 ├── http/           auth (bearer token → playerId, role), JSON body helpers, dev-tools switch, the rate limiter
 │                   (per IP, or per player with `key`), the ops secret
 ├── lib/            PBKDF2 passwords, jose tokens, the secret spawn seed (all Web Crypto)
@@ -22,18 +24,23 @@ src/
 └── modules/        four-file modules (routes, controller, repository, sql)
     ├── content/    GET /geo/content (built once per World instance) and /geo/health
     ├── accounts/   sign-up (with the starter kit), sign-in, refresh, sign-out
-    ├── player/     /geo/me: gear, bag, hands, lunchbox (and eating from it), bait, camp, bank, pets
+    ├── player/     /geo/me: gear, bag, hands, lunchbox (and eating from it), bait, cave supplies, camp, bank, pets
     ├── wardrobe/   loadouts, auto-swap
     ├── world/      spawns around the player
     ├── places/     hand-made places near the player; admin.ts: admins make, edit and remove them
     ├── runs/       combat Runs, solo and shared (a party's boss), flee, dev kill
     ├── fishing/    fishing Runs (same `runs` table)
+    ├── foraging/   a place's saved tree, foraging Runs on it (same `runs` table; the haul is given when one ends)
+    ├── mining/     the survey report for the hotspot GUI; the player's caves (seed, deepest point, changed chunks), mining Runs in them (same `runs` table:
+    │               moves, card plays that dig and hang ropes, the charges and packed supplies they use);
+    │               built chunks kept in World memory (chunk-memory.ts)
     ├── chests/     chests won, pending and opened
     ├── dungeons/   lobbies: list, create, join, leave, start
     ├── dungeon-runs/ a party's map, room by room, its ready-up; fights.ts is what Runs call back into
     ├── farming/    the farm, the Research Lab, weekly contests, admin's next cycle
     ├── quests/     the quest log: given, tracked, counted, claimed
-    ├── vendors/    NPC buy, sell, reforge, Kat's pet upgrades
+    ├── slayer/     Slayer quests: paid for, kills counted, the boss brought (world/ places it, runs/ pays it out)
+    ├── vendors/    NPC buy, sell, reforge, Kat's pet upgrades, the Angler's fish log and fillets
     ├── crafting/   recipes
     ├── market/     listings, stacks, bids (an auction's end is its `auction:<id>` due row), collect
     ├── mayor/      the weekly election (its end is the `election` due row) and the mayor's perks
@@ -66,7 +73,8 @@ scripts/            Node scripts against a running Worker (own tsconfig): the sm
   leaves a Run going uses `UPDATE_RUN_STATE`, and a dungeon member is saved
   only when they changed (`saved` on the row). Measure with `rowsWrittenBy`.
 - **Memory instead of rows** (`World` in app.ts): who was last heard over
-  HTTP, each player's walking (travel) and spawns' out-of-reach countdowns.
+  HTTP, each player's walking (travel), spawns' out-of-reach countdowns,
+  and the cave chunks built for open mining Runs.
   A restart or hibernation forgets them, which costs a little banked
   distance, nothing more.
 - **Timed work is a `due` row** (modules/jobs): `schedule(db, key, at)` books

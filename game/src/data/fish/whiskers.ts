@@ -11,5 +11,7 @@ export default {
     distance: 12,
     moves: { run: 3, thrash: 2, dive: 3, rest: 2, jump: 1 },
     traits: ["linebreaker", "deepdiver"],
+    times: ["night"],
+    weather: ["rain"],
     xp: 400,
 } satisfies Fish;

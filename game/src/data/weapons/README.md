@@ -26,8 +26,6 @@ Weapon speed (fast/slow) isn't a stat: it lives in the cards a weapon
 unlocks. A fast weapon gets several small hits (`"hits": 3`), a slow one a
 big single hit.
 
-Level requirements to equip don't exist yet. Recipes can require skill
-levels (see [recipes](../recipes/README.md)).
 
 ## Example
 

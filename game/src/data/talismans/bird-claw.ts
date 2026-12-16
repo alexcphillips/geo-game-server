@@ -6,5 +6,5 @@ export default {
     rarity: "uncommon",
     icon: "bird-claw",
     description: "Grips anything, lets go of nothing.",
-    effectText: ["Foraging XP +4%"],
+    modifiers: [{ stat: "foragingXp", kind: "percent", value: 0.04 }],
 } satisfies Talisman;

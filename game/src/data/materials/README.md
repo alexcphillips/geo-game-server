@@ -18,7 +18,8 @@ Plus the [fields every item has](../README.md#fields-every-item-has).
 | --- | --- | --- | --- |
 | `skill` | text | yes | Its inventory sub-tab. |
 | `stackSize` | whole number ≥ 1 | no (default 999) | How many fit in one stack. |
-| `compact` | `{ "ratio": n }` | no | Also makes a **Compact** version, `compact-<id>`, and the recipe that presses `n` of this into one. One-way. It's worth exactly `n` × this. |
+| `compact` | `{ "ratio": n }` | no | Also makes a **Compact** version, `compact-<id>`, and the recipe that presses `n` of this into one. One-way. It's worth exactly `n` × this, and weighs `n` × this. |
+| `weight` | number > 0 | no (default 1) | How much one weighs in a cave Run's pack ([config/mining.ts](../config/README.md#miningts) `run.pack`). Only mining reads it. |
 
 ## How materials are made
 

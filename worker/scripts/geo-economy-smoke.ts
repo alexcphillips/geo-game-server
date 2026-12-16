@@ -248,9 +248,12 @@ try {
     step("worn gear and played cards can't be listed");
 
     // Admin removes a listing with a bid: bidder refunded, item back to seller.
-    const shield = (await me(A)).inventory.find((entry) => entry.itemId === "plank-shield");
+    // The granted shield, not the starter one worn.
+    const sellerA = await me(A);
+    const shield = sellerA.inventory.find((entry) => entry.itemId === "plank-shield" && entry.id !== sellerA.equipment.offHand);
     assert.ok(shield);
-    assert.equal((await list({ inventoryId: shield.id, type: "auction", quantity: 1, startingBid: 50, hours: 6 })).status, 201);
+    const shieldListed = await list({ inventoryId: shield.id, type: "auction", quantity: 1, startingBid: 50, hours: 6 });
+    assert.equal(shieldListed.status, 201, JSON.stringify(shieldListed.body));
     const shieldListing = (await call<GeoOwnListing[]>("GET", GEO_API_PATHS.market.mine, A)).body.find(
         (listing) => listing.item.itemId === "plank-shield" && listing.status === "active",
     );

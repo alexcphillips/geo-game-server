@@ -1,6 +1,8 @@
-import type { GeoChestTier, GeoQualityTier, GeoWorldHabitat, GeoWorldWaterKind } from "@geo/shared";
+import type { GeoChestTier, GeoLoadoutActivity, GeoQualityTier, GeoWorldHabitat, GeoWorldWaterKind } from "@geo/shared";
 import type { CropDef, FarmEventDef, MutationDef, PestDef, StructureDef } from "./farming";
 import type { FishDef, RodStats } from "./fishing";
+import type { AxeStats, ForagingCardDef, TreeDef } from "./foraging";
+import type { CaveDef, MiningCardDef, PickaxeStats, SetPieceDef, SupplyStats } from "./mining";
 import type { DungeonLayoutDef, DungeonPoolEntryDef, DungeonRoomSpecDef, DungeonScoreRules } from "../dungeons/dungeon-map";
 import type { Action, CardDef, EffectDef, EnemyMove, FoodDef, StatModifier, Stats, StatusDef } from "../engine/engine.types";
 
@@ -80,6 +82,10 @@ export type ItemDef =
           offHand?: { type: string };
           /** Fishing rods (the rod slot): what a cast can hook and land. */
           rod?: RodStats;
+          /** Foraging axes (main hand): which foraging cards a Run can play, and their bonuses. */
+          axe?: AxeStats;
+          /** Mining pickaxes (main hand): the hardest tile a pick card breaks. */
+          pickaxe?: PickaxeStats;
       })
     | (ItemBase & {
           /** Counts only while in the Talisman Bag, one copy per talisman; never equipped. */
@@ -92,6 +98,8 @@ export type ItemDef =
           skill: string;
           /** How many fit in one inventory stack. */
           stackSize: number;
+          /** How much one weighs in a cave Run's pack. Default 1. */
+          weight?: number;
           /** A compact material: `ratio` of `itemId` pressed into one (`compact` in its file). */
           compactOf?: { itemId: string; ratio: number };
       })
@@ -103,12 +111,18 @@ export type ItemDef =
            * Food: packed in the lunchbox and eaten in a Run, which takes the
            * turn. `actions` happen to the eater (`self`).
            */
-          food?: { tags?: string[]; actions: Action[]; effects?: EffectDef[] };
+          food?: { tags?: string[]; quick?: boolean; actions: Action[]; effects?: EffectDef[] };
+          /** A camp meal: eaten at camp, it counts like gear in its activity's next `lasts` fights, trips or casts. */
+          meal?: { modifiers?: StatModifier[]; effects?: EffectDef[]; activity?: GeoLoadoutActivity; lasts?: number };
           /**
            * Bait: packed in the bait slots and used in a fishing Run.
            * PLACEHOLDER: no rule reads `scent` until the fishing Run exists.
            */
           bait?: { scent: number };
+          /** Supplies: packed at camp and used up in a cave Run (`data/supplies/`). */
+          supply?: SupplyStats;
+          /** Skill levels needed to pack it (supplies only). */
+          skills?: { skill: string; level: number }[];
       })
     | (ItemBase & {
           /** Keys, Rift Lenses: anything that isn't gear, a card or a material. */
@@ -259,6 +273,10 @@ export type VendorDef = {
     reforge?: { cost: Record<Rarity, number> };
     /** Raises pets' rarity (Kat). */
     petUpgrades?: boolean;
+    /** Takes quality fish: fillets, which fill the fish log (the Angler). */
+    fish?: boolean;
+    /** Keeps the museum: gear on display for Curation (the Curator). */
+    museum?: boolean;
 };
 
 /** A reforge (`data/reforges/`): a named bonus on one copy of a weapon or armor. */
@@ -355,6 +373,11 @@ export type QuestDef = {
     rewards: { coins: number; items: ItemAmount[] };
 };
 
+export type SlayerTierDef = { targets: string[]; kills: number; boss: string; cost: number; level: number; xp: number };
+
+/** A line of Slayer quests (`data/slayer/`), easiest tier first. */
+export type SlayerLineDef = { id: string; name: string; tiers: SlayerTierDef[] };
+
 export type GameContent = {
     statuses: Record<string, StatusDef>;
     cards: Record<string, CardDef>;
@@ -365,6 +388,16 @@ export type GameContent = {
     pets: Record<string, PetDef>;
     /** Fish that can bite in a fishing Run (`data/fish/`). */
     fish: Record<string, FishDef>;
+    /** Tree species for foraging Runs (`data/trees/`). */
+    trees: Record<string, TreeDef>;
+    /** Every foraging card's Run rules (`forage` in `data/cards/foraging/`), by card id. */
+    foragingCards: Record<string, ForagingCardDef>;
+    /** Cave types for mining Runs (`data/caves/`). */
+    caves: Record<string, CaveDef>;
+    /** Hand-drawn cave pockets (`data/set-pieces/`), parsed. */
+    setPieces: Record<string, SetPieceDef>;
+    /** Every mining card's Run rules (`mine` in `data/cards/mining/`), by card id. */
+    miningCards: Record<string, MiningCardDef>;
     /** Crops that grow on the farm (`data/crops/`). */
     crops: Record<string, CropDef>;
     /** Pests that come for the crops (`data/pests/`). */
@@ -388,6 +421,8 @@ export type GameContent = {
     roomStyles: Record<string, RoomStyleDef>;
     /** Quests (`data/quests/`). */
     quests: Record<string, QuestDef>;
+    /** Slayer quest lines (`data/slayer/`). */
+    slayer: Record<string, SlayerLineDef>;
     recipes: Record<string, RecipeDef>;
     chestTiers: Record<GeoChestTier, ChestTierDef>;
 };

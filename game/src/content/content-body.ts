@@ -1,5 +1,5 @@
 import type { GeoContentResponse, GeoItemSource, GeoItemStat, GeoItemView, GeoRecipe, GeoReforgeView } from "@geo/shared";
-import { CONTENT, reforgeTarget, sellValueOf, type ItemDef, type RecipeDef, type ReforgeDef } from "./index";
+import { CONTENT, reforgeTarget, sellValueOf, type EnemyDef, type ItemDef, type RecipeDef, type ReforgeDef } from "./index";
 import { modifierRow } from "./stat-rows";
 import { petPreview } from "../pets/pets";
 
@@ -12,9 +12,11 @@ function ruleRows(item: ItemDef): GeoItemStat[] {
     }
     if (item.kind === "equipment" && item.offHand) return [{ label: "Type", value: capitalise(item.offHand.type) }];
     const card = item.kind === "card" ? CONTENT.cards[item.cardId] : undefined;
-    return [card?.requiresWeapon, card?.requiresOffHand].flatMap((requires) =>
-        requires ? [{ label: "Requires", value: requires.map(capitalise).join(" or ") }] : [],
+    const requires = [card?.requiresWeapon, card?.requiresOffHand].flatMap((tags) =>
+        tags ? [{ label: "Requires", value: tags.map(capitalise).join(" or ") }] : [],
     );
+    const cooldown = card?.cooldown ? [{ label: "Cooldown", value: `${card.cooldown} turn${card.cooldown === 1 ? "" : "s"}` }] : [];
+    return [...requires, ...cooldown];
 }
 
 function toItemView(item: ItemDef): GeoItemView {
@@ -47,6 +49,8 @@ function toItemView(item: ItemDef): GeoItemView {
                 ...base,
                 slot: item.slot,
                 ...(item.rod && { rod: true as const }),
+                ...(item.axe && { axe: true as const }),
+                ...(item.pickaxe && { pickaxe: true as const }),
                 unlocksCards: item.unlocksCards?.map((cardId) => CONTENT.cards[cardId]?.name ?? cardId),
                 ...(item.skills && { skills: item.skills }),
                 ...(target && { reforgeTarget: target }),
@@ -60,7 +64,10 @@ function toItemView(item: ItemDef): GeoItemView {
             return {
                 ...base,
                 ...(item.food && { food: { tags: item.food.tags ?? [] } }),
+                ...(item.meal && { meal: true as const }),
                 ...(item.bait && { bait: true }),
+                ...(item.supply && { supply: { kind: item.supply.kind } }),
+                ...(item.skills && { skills: item.skills }),
             };
         case "pet": {
             const pet = CONTENT.pets[item.petId];
@@ -101,7 +108,29 @@ function toRecipeView(recipe: RecipeDef): GeoRecipe {
     };
 }
 
-/** Where items come from: enemy drops and vendor stock. Crafting is in the recipes. */
+/** What an enemy's chests hold: per kill, the chance that chest is offered and has the item in it. */
+function chestSources(enemy: EnemyDef): GeoItemSource[] {
+    // Dev-only enemies aren't anywhere a player could go.
+    if (!enemy.chests || enemy.id.startsWith("test-")) return [];
+    const { chance, offers } = enemy.chests;
+    return offers.flatMap((offer) =>
+        offer.pools.flatMap((pool) => {
+            const total = pool.entries.reduce((sum, entry) => sum + entry.weight, 0);
+            const rolls = (pool.rolls.min + pool.rolls.max) / 2;
+            return pool.entries.map(
+                (entry): GeoItemSource => ({
+                    kind: "enemy",
+                    itemId: entry.itemId,
+                    name: `${enemy.name} (${CONTENT.chestTiers[offer.tier].name})`,
+                    chance: chance * offer.chance * (1 - (1 - entry.weight / total) ** rolls),
+                    quantity: entry.quantity,
+                }),
+            );
+        }),
+    );
+}
+
+/** Where items come from: enemy drops and chests, and vendor stock. Crafting is in the recipes. */
 function itemSources(): GeoItemSource[] {
     const drops = Object.values(CONTENT.enemies).flatMap((enemy) =>
         enemy.loot.map(
@@ -114,10 +143,11 @@ function itemSources(): GeoItemSource[] {
             }),
         ),
     );
+    const chests = Object.values(CONTENT.enemies).flatMap(chestSources);
     const stock = Object.values(CONTENT.vendors).flatMap((vendor) =>
         vendor.sells.map((offer): GeoItemSource => ({ kind: "vendor", itemId: offer.itemId, name: vendor.name })),
     );
-    return [...drops, ...stock];
+    return [...drops, ...chests, ...stock];
 }
 
 /** Item names, icons and rarities, so the app can draw an inventory; and every recipe. Pure: no database. */

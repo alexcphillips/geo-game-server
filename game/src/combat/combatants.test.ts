@@ -37,8 +37,9 @@ describe("player combatant", () => {
         const shielded = playerCombatant({ name: "You", equipment: ["plank-shield"], talismans: [], hand: [] }, CONTENT);
         assert.deepEqual(bare.offHandTags, []);
         assert.deepEqual(shielded.offHandTags, ["shield"]);
-        assert.ok(!canWield(CONTENT.cards.guard!, bare.weaponTags, bare.offHandTags));
-        assert.ok(canWield(CONTENT.cards.guard!, shielded.weaponTags, shielded.offHandTags));
+        const shieldCard = { ...CONTENT.cards.slash!, requiresWeapon: undefined, requiresOffHand: ["shield"] };
+        assert.ok(!canWield(shieldCard, bare.weaponTags, bare.offHandTags));
+        assert.ok(canWield(shieldCard, shielded.weaponTags, shielded.offHandTags));
     });
 });
 

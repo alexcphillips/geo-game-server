@@ -7,6 +7,7 @@ import type { Env } from "./env";
 import { bookRecurringJobs, runDueJobs } from "./jobs";
 import { verifyAccessToken } from "./lib/tokens";
 import { countBadges } from "./modules/friends/friends.repository";
+import { ChunkMemory } from "./modules/mining/chunk-memory";
 import { nextDue } from "./modules/jobs/jobs.repository";
 import { createHub, type SocketHub } from "./realtime/hub";
 import { cameOnline, goneSince, snapshotsFor, socketAccess, wentOffline } from "./realtime/presence";
@@ -48,7 +49,7 @@ export class World extends DurableObject<Env> {
             goneSince: (playerId) => goneSince(this.state, playerId),
             changed: () => this.rearm(),
         });
-        this.state = { db: this.db, env, lastHeard, travel: new Map(), hub: this.hub };
+        this.state = { db: this.db, env, lastHeard, travel: new Map(), hub: this.hub, caveChunks: new ChunkMemory() };
         this.app = createApp(this.state);
         // Pings never wake the World (nor count as requests).
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(GEO_SOCKET_PING, GEO_SOCKET_PONG));

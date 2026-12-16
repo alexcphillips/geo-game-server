@@ -91,6 +91,11 @@ describe("dungeon runs", () => {
         expect((await call<GeoDungeonRunResponse>("GET", paths.active, guest.token)).body.dungeonRun.id).toBe(map.id);
         const spawnFight = await call<Err>("POST", GEO_API_PATHS.runs.start, host.token, { kind: "combat", enemyId: "green-slime" });
         expect(spawnFight.body.error).toMatch(/in a dungeon/);
+        // The lunchbox is what you went in with: no repacking between rooms, but eating's fine.
+        const lunchbox = (slot: number) => path(GEO_API_PATHS.me.lunchboxSlot, { slot });
+        const repack = await call<Err>("PUT", lunchbox(0), host.token, { itemId: "bread", quantity: 1, position: HERE });
+        expect(repack.body.error).toMatch(/in a dungeon/);
+        expect((await call<Err>("DELETE", lunchbox(0), host.token)).body.error).toMatch(/in a dungeon/);
 
         const move = (roomId: number, token = host.token) => call<GeoDungeonRunResponse & Err>("POST", path(paths.move, { dungeonRunId: map.id }), token, { roomId });
         expect((await move(999)).status).toBe(400);

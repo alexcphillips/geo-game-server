@@ -202,7 +202,7 @@ export function startLobby(world: World, playerId: string, lobbyId: string): Geo
     if (!dungeon) throw AppError.badRequest("That dungeon no longer exists");
     const hasMap = dungeon.layouts.length > 0;
     // Fought at full health; each player's own health is as it was after.
-    const target = { enemyId: dungeon.boss, spawnId: null, enemyModifiers: dungeon.bossModifiers, keepsHealth: true, dungeonId: dungeon.id };
+    const target = { enemyId: dungeon.boss, spawnId: null, enemyModifiers: dungeon.bossModifiers, isBoss: true, keepsHealth: true, dungeonId: dungeon.id };
     // With a map, entering is only checked here; the party's run opens once everyone's known.
     const enter = (memberId: string): GeoRunResponse | null => {
         if (!hasMap) return runsRepository.openCombatRun(world, memberId, target);

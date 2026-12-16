@@ -3,12 +3,13 @@ import {
     GEO_ANTI_SNIPE_MS,
     GEO_API_PATHS,
     geoBinTax,
+    type GeoChestsResponse,
     type GeoMarketResponse,
     type GeoMeResponse,
     type GeoOwnListing,
     type GeoVendorsResponse,
 } from "@geo/shared";
-import { CONTENT, sellValueOf } from "../../game/src/content";
+import { CONTENT, CURATION, FILLET, sellValueOf } from "../../game/src/content";
 import { runDueJobs } from "../src/jobs";
 import { dueAt } from "../src/modules/jobs/jobs.repository";
 import { amountOf, call, giveCoins, grant, inWorld, newPlayer, path, rowsWrittenBy } from "./helpers";
@@ -62,6 +63,96 @@ describe("vendors", () => {
         const second = await call<GeoMeResponse>("POST", path(vendors.reforge, { vendorId: "blacksmith" }), token, { inventoryId: dagger });
         expect(reforgeOf(second.body)).not.toBe(was);
         expect((await call("POST", path(vendors.reforge, { vendorId: "angler" }), token, { inventoryId: dagger })).status).toBe(400);
+    });
+});
+
+describe("the Angler's fish", () => {
+    const fillet = path(vendors.fillet, { vendorId: "angler" });
+
+    it("logs a fish and tier the first time it's filleted, with no XP", async () => {
+        const { token, id, me } = await newPlayer("logger");
+        expect((await me()).fishLog).toEqual([]);
+        const [silver] = await grant(id, "fish.salmon.silver", 2);
+        const first = await call<GeoMeResponse>("POST", fillet, token, { inventoryId: silver, quantity: 1 });
+        expect(first.status, JSON.stringify(first.body)).toBe(200);
+        expect(first.body.fishLog).toEqual(["fish.salmon.silver"]);
+        expect(first.body.skillXp.curation ?? 0).toBe(0);
+        // Filleting another of it again is fine; the log doesn't change.
+        const second = await call<GeoMeResponse>("POST", fillet, token, { inventoryId: silver, quantity: 1 });
+        expect(second.body.fishLog).toEqual(["fish.salmon.silver"]);
+    });
+
+    it("fillets quality fish into several regular ones", async () => {
+        const { token, id } = await newPlayer("filleter");
+        const [gold] = await grant(id, "fish.trout.gold", 3);
+        const cut = await call<GeoMeResponse>("POST", fillet, token, { inventoryId: gold, quantity: 2 });
+        expect(cut.status, JSON.stringify(cut.body)).toBe(200);
+        expect(amountOf(cut.body, "fish.trout.gold")).toBe(1);
+        expect(amountOf(cut.body, "fish.trout")).toBeGreaterThanOrEqual(FILLET.gold.min * 2);
+        expect(amountOf(cut.body, "fish.trout")).toBeLessThanOrEqual(FILLET.gold.max * 2);
+        expect(cut.body.fishLog).toEqual(["fish.trout.gold"]);
+
+        // Not more than they have, none at all, or half a fish.
+        for (const quantity of [2, 0, 0.5]) expect((await call("POST", fillet, token, { inventoryId: gold, quantity })).status).toBe(400);
+    });
+
+    it("takes only quality fish, and only at the Angler", async () => {
+        const { token, id } = await newPlayer("dabbler");
+        const [plain] = await grant(id, "fish.salmon");
+        const [silver] = await grant(id, "fish.salmon.silver");
+        expect((await call("POST", fillet, token, { inventoryId: plain, quantity: 1 })).status).toBe(400);
+        expect((await call("POST", fillet, token, {})).status).toBe(400);
+        expect((await call("POST", path(vendors.fillet, { vendorId: "blacksmith" }), token, { inventoryId: silver, quantity: 1 })).status).toBe(400);
+        const list = await call<GeoVendorsResponse>("GET", vendors.list, token);
+        expect(list.body.vendors.filter((vendor) => vendor.fish).map((vendor) => vendor.id)).toEqual(["angler"]);
+    });
+});
+
+describe("the museum", () => {
+    const donate = path(vendors.museumDonate, { vendorId: "curator" });
+    const takeBack = path(vendors.museumTakeBack, { vendorId: "curator" });
+
+    it("stores gear on display, logs it once for Curation XP, and gives it back as it was", async () => {
+        const { token, id, me } = await newPlayer("curator-fan");
+        const [sword, second] = await grant(id, "iron-sword", 2);
+        const first = await call<GeoMeResponse>("POST", donate, token, { inventoryId: sword });
+        expect(first.status, JSON.stringify(first.body)).toBe(200);
+        expect(first.body.museum.logged).toEqual(["iron-sword"]);
+        expect(first.body.museum.displayed.map((entry) => entry.id)).toEqual([sword]);
+        expect(first.body.inventory.some((entry) => entry.id === sword)).toBe(false);
+        const xp = first.body.skillXp.curation!;
+        expect(xp).toBe(CURATION.xp[CONTENT.items["iron-sword"]!.rarity]);
+
+        // One of each on display.
+        expect((await call("POST", donate, token, { inventoryId: second })).status).toBe(400);
+        const back = await call<GeoMeResponse>("POST", takeBack, token, { itemId: "iron-sword" });
+        expect(back.status).toBe(200);
+        expect(back.body.inventory.some((entry) => entry.id === sword)).toBe(true);
+        expect(back.body.museum).toEqual({ logged: ["iron-sword"], displayed: [] });
+        // Logged already: no more XP putting it back up.
+        const again = await call<GeoMeResponse>("POST", donate, token, { inventoryId: sword });
+        expect(again.body.skillXp.curation).toBe(xp);
+        expect((await me()).museum.displayed).toHaveLength(1);
+    });
+
+    it("takes only gear, only at the Curator", async () => {
+        const { token, id } = await newPlayer("hoarder");
+        const [ore] = await grant(id, "gold-ore", 3);
+        const [sword] = await grant(id, "iron-sword");
+        expect((await call("POST", donate, token, { inventoryId: ore })).status).toBe(400);
+        expect((await call("POST", path(vendors.museumDonate, { vendorId: "angler" }), token, { inventoryId: sword })).status).toBe(400);
+        expect((await call("POST", takeBack, token, { itemId: "iron-sword" })).status).toBe(400);
+    });
+
+    it("gives a milestone chest selection on the logged piece that reaches it", async () => {
+        const { token, id } = await newPlayer("collector");
+        const gear = Object.values(CONTENT.items).filter((item) => item.kind === "equipment").slice(0, CURATION.milestones[0]!.logged);
+        for (const item of gear) {
+            const [copy] = await grant(id, item.id);
+            expect((await call("POST", donate, token, { inventoryId: copy })).status).toBe(200);
+        }
+        const chests = await call<GeoChestsResponse>("GET", GEO_API_PATHS.chests.root, token);
+        expect(chests.body.pending.map((selection) => selection.source)).toEqual([{ kind: "museum", name: `Museum: ${CURATION.milestones[0]!.logged} pieces` }]);
     });
 });
 

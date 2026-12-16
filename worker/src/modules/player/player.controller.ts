@@ -7,6 +7,8 @@ import {
     GEO_HAND_SIZE,
     GEO_LUNCHBOX_MAX_SLOTS,
     GEO_LUNCHBOX_STACK_SIZE,
+    GEO_SUPPLY_MAX_SLOTS,
+    GEO_SUPPLY_STACK_SIZE,
     GEO_TALISMAN_BAG_FULL,
     GEO_TALISMAN_BAG_PAGE_SIZE,
     geoSkillName,
@@ -14,10 +16,12 @@ import {
     geoUnmetSkill,
     isValidPoint,
     type GeoBankRequest,
+    type GeoEatMealRequest,
     type GeoEquipmentSlot,
     type GeoEquipRequest,
     type GeoPackBaitRequest,
     type GeoPackLunchboxRequest,
+    type GeoPackSuppliesRequest,
     type GeoPoint,
     type GeoSaveHandRequest,
     type GeoSetHandRequest,
@@ -29,6 +33,7 @@ import type { AppEnv } from "../../app";
 import type { Db } from "../../db/db";
 import { requirePlayerId } from "../../http/auth";
 import { jsonBody } from "../../http/body";
+import { assertNotInDungeon } from "../dungeon-runs/dungeon-runs.fights";
 import * as runsRepository from "../runs/runs.repository";
 import { syncActiveLoadout } from "../wardrobe/wardrobe.repository";
 import * as playerRepository from "./player.repository";
@@ -60,6 +65,10 @@ export async function setEquipment(c: Ctx) {
     const { inventoryId } = (await jsonBody(c)) as Partial<GeoEquipRequest>;
 
     return changeMe(c, (db, playerId) => {
+        // A foraging or mining Run plays the axe or pickaxe it started with: it stays worn, so it can't be sold under the Run.
+        const live = slot === "mainHand" ? runsRepository.findLiveRun(db, playerId)?.kind : undefined;
+        if (live === "foraging") throw AppError.badRequest("You can't change axes mid-Run. Walk away from the tree first.");
+        if (live === "mining") throw AppError.badRequest("You can't change pickaxes mid-Run. Leave the cave first.");
         if (inventoryId === null || inventoryId === undefined) {
             playerRepository.clearSlot(db, playerId, slot);
         } else {
@@ -193,7 +202,7 @@ export function deleteSavedHand(c: Ctx) {
     return changeMe(c, (db, playerId) => playerRepository.deleteSavedHand(db, playerId, savedHandId));
 }
 
-/** The `:slot` param as a lunchbox or bait slot index, or a 400. */
+/** The `:slot` param as a lunchbox, bait or supply slot index, or a 400. */
 function parseSlot(c: Ctx, max: number, what: string): number {
     const slot = Number(c.req.param("slot"));
     if (!Number.isInteger(slot) || slot < 0 || slot >= max) throw AppError.badRequest(`Unknown ${what} slot`);
@@ -244,6 +253,8 @@ export async function packLunchbox(c: Ctx) {
 
     return changeMe(c, (db, playerId) => {
         runsRepository.assertNotInRun(db, playerId, "You can't repack your lunchbox mid-Run");
+        // Between rooms too: a dungeon is fought on what you packed going in.
+        assertNotInDungeon(db, playerId, "You can't repack your lunchbox in a dungeon");
         assertAtCamp(c, db, playerId, position, "pack your lunchbox");
 
         const lunchbox = playerRepository.findLunchbox(db, playerId);
@@ -262,6 +273,8 @@ export function unpackLunchbox(c: Ctx) {
     const slot = parseSlot(c, GEO_LUNCHBOX_MAX_SLOTS, "lunchbox");
     return changeMe(c, (db, playerId) => {
         runsRepository.assertNotInRun(db, playerId, "You can't repack your lunchbox mid-Run");
+        // Between rooms too: a dungeon is fought on what you packed going in.
+        assertNotInDungeon(db, playerId, "You can't repack your lunchbox in a dungeon");
         unpackLunchboxSlot(db, playerId, slot);
     });
 }
@@ -277,6 +290,27 @@ export function eatLunchbox(c: Ctx) {
     return changeMe(c, (db, playerId) => {
         runsRepository.assertNotInRun(db, playerId, "Eat as your turn in the fight");
         runsRepository.eatBetweenFightsFor(c.var.world, playerId, slot);
+    });
+}
+
+/**
+ * Eats a camp meal: one leaves the inventory, and its buff counts in the next
+ * GEO_MEAL_FIGHTS fights, replacing any meal in effect. At camp only, and
+ * not mid-Run or in a dungeon.
+ */
+export async function eatMeal(c: Ctx) {
+    const body = await jsonBody(c);
+    const { itemId } = body as Partial<GeoEatMealRequest>;
+    const position = parsePosition(body);
+    const item = typeof itemId === "string" ? CONTENT.items[itemId] : undefined;
+    if (item?.kind !== "consumable" || !item.meal) throw AppError.badRequest("That isn't a camp meal");
+
+    return changeMe(c, (db, playerId) => {
+        runsRepository.assertNotInRun(db, playerId, "You can't eat a meal mid-Run");
+        assertNotInDungeon(db, playerId, "You can't eat a meal in a dungeon");
+        assertAtCamp(c, db, playerId, position, "eat a meal");
+        playerRepository.takeItems(db, playerId, item.id, 1);
+        playerRepository.setMeal(db, playerId, item.id);
     });
 }
 
@@ -320,6 +354,55 @@ export async function packBait(c: Ctx) {
 export function unpackBait(c: Ctx) {
     const slot = parseSlot(c, GEO_BAIT_MAX_SLOTS, "bait");
     return changeMe(c, (db, playerId) => unpackBaitSlot(db, playerId, slot));
+}
+
+/** Puts back whatever supply is packed in a slot. */
+function unpackSupplySlot(db: Db, playerId: string, slot: number) {
+    const packed = playerRepository.findSupplyPack(db, playerId).contents.find((entry) => entry.slot === slot);
+    if (!packed) return;
+    playerRepository.grantItems(db, playerId, [{ itemId: packed.itemId, quantity: packed.quantity }]);
+    playerRepository.clearSupplySlot(db, playerId, slot);
+}
+
+/**
+ * Packs a cave supply into a supply slot, the same way as the lunchbox. At
+ * camp only, and not mid-Run: a cave Run spends from its own copy of the pack.
+ */
+export async function packSupplies(c: Ctx) {
+    const slot = parseSlot(c, GEO_SUPPLY_MAX_SLOTS, "supply");
+    const body = await jsonBody(c);
+    const { itemId, quantity } = body as Partial<GeoPackSuppliesRequest>;
+    const position = parsePosition(body);
+    if (typeof itemId !== "string") throw AppError.badRequest("Missing itemId");
+    if (!Number.isInteger(quantity) || quantity! < 1 || quantity! > GEO_SUPPLY_STACK_SIZE) {
+        throw AppError.badRequest(`A supply slot holds 1–${GEO_SUPPLY_STACK_SIZE}`);
+    }
+    const item = CONTENT.items[itemId];
+    if (item?.kind !== "consumable" || !item.supply) throw AppError.badRequest("Only cave supplies go in the supply slots");
+
+    return changeMe(c, (db, playerId) => {
+        runsRepository.assertNotInRun(db, playerId, "You can't repack your supplies mid-Run");
+        assertAtCamp(c, db, playerId, position, "pack supplies");
+        const unmet = geoUnmetSkill(playerRepository.findSkillLevels(db, playerId), item.skills);
+        if (unmet) throw AppError.badRequest(`Needs ${geoSkillName(unmet.skill)} level ${unmet.level} to pack`);
+        const pack = playerRepository.findSupplyPack(db, playerId);
+        if (slot >= pack.slots) throw AppError.badRequest("That supply slot is still locked");
+        if (pack.contents.some((entry) => entry.itemId === itemId && entry.slot !== slot)) {
+            throw AppError.badRequest(`${item.name} is already in another slot`);
+        }
+        unpackSupplySlot(db, playerId, slot);
+        playerRepository.takeItems(db, playerId, itemId, quantity!);
+        playerRepository.setSupplySlot(db, playerId, slot, itemId, quantity!);
+    });
+}
+
+/** Empties a supply slot back into the inventory. Not mid-Run. */
+export function unpackSupplies(c: Ctx) {
+    const slot = parseSlot(c, GEO_SUPPLY_MAX_SLOTS, "supply");
+    return changeMe(c, (db, playerId) => {
+        runsRepository.assertNotInRun(db, playerId, "You can't repack your supplies mid-Run");
+        unpackSupplySlot(db, playerId, slot);
+    });
 }
 
 /**

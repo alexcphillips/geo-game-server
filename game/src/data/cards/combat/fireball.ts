@@ -9,6 +9,7 @@ export default {
     stats: [{ label: "Damage", value: "80% of Attack" }, { label: "Applies", value: "Burning" }],
     skill: "combat",
     maxCharges: 20,
+    cooldown: 2,
     targets: "enemy",
     tags: ["fire"],
     actions: [

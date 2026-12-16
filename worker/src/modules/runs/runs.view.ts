@@ -46,6 +46,7 @@ export function toRunView(row: RunRow, now = Date.now()): GeoRunView {
         cardId: card.cardId,
         chargesLeft: card.chargesLeft,
         playable: canPlayCard(state, CONTENT, card.instanceId, you),
+        ...(card.cooldownLeft ? { cooldownLeft: card.cooldownLeft } : {}),
         preview: (row.status === "active" && previewCard(state, CONTENT, card.instanceId, you)) || undefined,
     }));
 

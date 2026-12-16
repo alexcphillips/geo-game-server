@@ -1,5 +1,5 @@
 const RUN_COLUMNS = `id, player_id, kind, status, enemy_ids, spawn_id, state, rewards, coins_lost, keeps_health, dungeon_id, dungeon_run_id, dungeon_room,
-  battle_id, combatant_id, turn_started_at, turn_deadline, version`;
+  battle_id, combatant_id, turn_started_at, turn_deadline, version, updated_at`;
 
 /** The Run in progress, if any. Uses `runs_one_active`. */
 export const FIND_ACTIVE_RUN = `SELECT ${RUN_COLUMNS} FROM runs WHERE player_id = ? AND status = 'active';`;
@@ -17,11 +17,13 @@ export const FIND_RECENT_SHARED_RUN = `
 /**
  * Ends the player's Run if it's gone untouched since ?3: the app was closed
  * mid-fight. Checked lazily, whenever the player next does something a Run
- * could get in the way of. Writes only when there's one to end.
+ * could get in the way of. Writes only when there's one to end. Not foraging
+ * or mining Runs: what they end with is settled by their own module, which
+ * ends a stale one itself (findLiveRun).
  */
 export const ABANDON_STALE_RUN = `
   UPDATE runs SET status = 'fled', ended_at = ?1
-  WHERE player_id = ?2 AND status = 'active' AND updated_at < ?3;
+  WHERE player_id = ?2 AND status = 'active' AND updated_at < ?3 AND kind NOT IN ('foraging', 'mining');
 `;
 
 export const INSERT_RUN = `

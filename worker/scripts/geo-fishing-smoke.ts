@@ -33,12 +33,12 @@ try {
 
     // Rods are held in the main hand: the starter Fishing loadout has the Twig Rod.
     assert.equal((await call("POST", GEO_API_PATHS.me.wearLoadout.replace(":slot", "1"), token)).status, 200);
-    const refused = await call("POST", GEO_API_PATHS.fishing.start, token, { tier: "ocean-ish" });
+    const refused = await call("POST", GEO_API_PATHS.fishing.start, token, { placeId: "" });
     assert.equal(refused.status, 400);
-    let run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" })).body;
+    let run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-pond" })).body;
     assert.equal(run.phase, "ready");
     assert.equal(run.hand.length, 4);
-    const resumed = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" })).body;
+    const resumed = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-pond" })).body;
     assert.equal(resumed.id, run.id, "opening again resumes the same Run");
     step("open a fishing Run at a pond; opening again resumes it");
 
@@ -113,13 +113,13 @@ try {
     // Bait is restocked at camp.
     const CAMP = { latitude: 51.507, longitude: -0.128 };
     assert.equal((await call("PUT", GEO_API_PATHS.me.camp, token, { position: CAMP })).status, 200);
-    run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "open" })).body;
+    run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-sea" })).body;
     let bites = 0;
     while (run.phase !== "creature") {
         assert.ok(bites < 600, "no sea creature in 600 bites with chum");
         if (run.phase === "fight") {
             await call("POST", GEO_API_PATHS.fishing.leave.replace(":runId", run.id), token);
-            run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "open" })).body;
+            run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-sea" })).body;
         }
         if (run.phase === "ready" || run.phase === "over") {
             if (baitLeft(await me(token)) === 0 || run.baitItemId !== "bloody-bait") {
@@ -142,7 +142,7 @@ try {
     await call("PUT", handPath, token, { inventoryIds: [] });
     const noHand = await call<{ error: string }>("POST", actPath(run.id), token, { type: "fightCreature" });
     assert.equal(noHand.status, 400, JSON.stringify(noHand.body));
-    const still = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "open" })).body;
+    const still = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-sea" })).body;
     assert.equal(still.id, run.id);
     assert.equal(still.phase, "creature", "refused: the creature is still on the line");
     assert.equal((await call("GET", GEO_API_PATHS.runs.active, token)).body, null, "and no fight started");
@@ -177,7 +177,7 @@ try {
     assert.deepEqual((await call<GeoAdminSeaCreatures>("GET", switchPath, token)).body, { always: false });
     assert.deepEqual((await call<GeoAdminSeaCreatures>("PUT", switchPath, token, { always: true })).body, { always: true });
     await call("PUT", baitPath, token, { itemId: "worm-bait", quantity: 10 });
-    run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "open" })).body;
+    run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-sea" })).body;
     const strikeBite = async () => {
         await act({ type: "cast" });
         if (run.phase === "waiting") await act({ type: "strike" });
@@ -213,7 +213,7 @@ try {
     assert.equal(sale.status, 400, JSON.stringify(sale.body));
     step("a Soulbound Silver Salmon can't be listed or sold");
 
-    const reopened = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" })).body;
+    const reopened = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-pond" })).body;
     const left = await call("POST", GEO_API_PATHS.fishing.leave.replace(":runId", reopened.id), token);
     assert.equal(left.status, 204);
     const afterLeave = await call("POST", actPath(reopened.id), token, { type: "cast" });

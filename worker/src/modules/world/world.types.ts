@@ -1,4 +1,5 @@
 import type { Travel } from "../../../../game/src/world/travel";
+import type { RiftWalk } from "../rift/rift.repository";
 
 export type SpawnRow = {
     id: string;
@@ -21,4 +22,6 @@ export type TravelMemory = {
     lastSpawnedAt: number;
     /** Spawn id → when the player walked out of its reach. */
     outOfReachSince: Map<string, number>;
+    /** Today's walking toward the daily rift, with what isn't written yet. */
+    riftWalk?: RiftWalk;
 };

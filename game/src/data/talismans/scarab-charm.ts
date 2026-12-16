@@ -6,5 +6,5 @@ export default {
     rarity: "uncommon",
     icon: "scarab-beetle",
     description: "Dug up, and eager to help dig.",
-    effectText: ["Archaeology XP +4%"],
+    modifiers: [{ stat: "archaeologyXp", kind: "percent", value: 0.04 }],
 } satisfies Talisman;

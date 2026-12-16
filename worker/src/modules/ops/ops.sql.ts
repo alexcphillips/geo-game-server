@@ -6,6 +6,7 @@
  */
 export const PROGRESS_TABLES = [
     "player_quests",
+    "player_slayer",
     "dungeon_lobby_members",
     "dungeon_lobbies",
     "market_sales",
@@ -13,6 +14,11 @@ export const PROGRESS_TABLES = [
     "market_listings",
     "chest_selections",
     "runs",
+    "foraging_trees",
+    "rifts",
+    "cave_knowledge",
+    "cave_chunks",
+    "caves",
     "dungeon_run_members",
     "dungeon_runs",
     "spawns",
@@ -22,6 +28,10 @@ export const PROGRESS_TABLES = [
     "hands",
     "lunchbox",
     "bait",
+    "supply_pack",
+    "fish_log",
+    "museum_log",
+    "museum_items",
     "farm_contest_scores",
     "farms",
     "talisman_bag",
@@ -35,7 +45,7 @@ export const PROGRESS_TABLES = [
 /** Every player back to a new account's numbers. */
 export const RESET_PLAYERS = `
   UPDATE players SET coins = 0, bank_coins = 0, wardrobe_bought = 0, active_loadout = NULL, talisman_bag_pages = 1,
-    lunchbox_slots = 1, bait_slots = 1, health = NULL, camp_latitude = NULL, camp_longitude = NULL, camp_set_at = NULL;
+    lunchbox_slots = 1, bait_slots = 1, supply_slots = 3, health = NULL, meal_item_id = NULL, meal_fights_left = 0, camp_latitude = NULL, camp_longitude = NULL, camp_set_at = NULL;
 `;
 
 /** Timed work for the fights, dungeons and auctions the wipe deletes. */

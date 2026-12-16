@@ -20,5 +20,5 @@ Model: `Crop` in `#geo/models` (`content/models.ts`). Hover any field in the edi
 | `seedsBack` | `{ min, max }` | yes | Seeds a harvest gives back. |
 | `xp` | whole number ≥ 0 | yes | Farming XP per harvest. |
 
-Turns, rot chances and the placeholder weather are in
+Turns, rot chances and the weather are in
 [`config/farming.ts`](../config/README.md#farmingts).

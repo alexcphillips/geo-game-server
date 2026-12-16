@@ -7,6 +7,8 @@ export default {
     description: "Plain, honest steel for anyone heading out. For a price she'll rework what you've got.",
     sells: [
         { itemId: "bronze-dagger", price: 50, tab: "Weapons" },
+        // Base of the Gilded Belt.
+        { itemId: "leather-belt", price: 60, tab: "Armor" },
         { itemId: "card.slash", price: 40, tab: "Cards" },
         { itemId: "card.double-slash", price: 40, tab: "Cards" },
         { itemId: "card.barrier", price: 60, tab: "Cards" },

@@ -7,4 +7,5 @@ export default {
     icon: "metal-bar",
     description: "Light, hard, and hard to find.",
     skill: "mining",
+    weight: 3,
 } satisfies Material;

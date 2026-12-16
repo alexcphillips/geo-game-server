@@ -9,11 +9,13 @@ import {
     SPAWN_RULES,
     type NearPlaces,
 } from "../../../../game/src/world/spawns";
-import { advanceTravel, spendTravel } from "../../../../game/src/world/travel";
+import { advanceTravel, legMetres, spendTravel } from "../../../../game/src/world/travel";
+import * as riftRepository from "../rift/rift.repository";
 import type { World } from "../../app";
 import type { Db } from "../../db/db";
 import * as questsRepository from "../quests/quests.repository";
-import { CLAIM_SPAWN, DELETE_SPAWNS, FIND_LIVE_SPAWN, FIND_SPAWNS, INSERT_SPAWN } from "./world.sql.ts";
+import { bossOnMap } from "../slayer/slayer.repository";
+import { CLAIM_SPAWN, DELETE_SPAWNS, FIND_LIVE_SPAWN, FIND_SPAWNS, INSERT_SPAWN, MOVE_SPAWN } from "./world.sql.ts";
 import type { SpawnRow, TravelMemory } from "./world.types";
 
 /**
@@ -59,10 +61,37 @@ function toSpawn(row: SpawnRow, outOfReachSince: number | undefined): GeoSpawn {
     };
 }
 
-function insertSpawn(db: Db, playerId: string, enemyId: string, point: GeoPoint, lifetimeMs: number, now: number): SpawnRow | undefined {
+function insertSpawn(
+    db: Db,
+    playerId: string,
+    enemyId: string,
+    point: GeoPoint,
+    lifetimeMs: number,
+    now: number,
+    id: string = crypto.randomUUID(),
+): SpawnRow | undefined {
     // Lifetimes are rolled as fractional ms; the column is whole ms.
     const despawnsAt = Math.round(now + lifetimeMs);
-    return db.one<SpawnRow>(INSERT_SPAWN, playerId, crypto.randomUUID(), enemyId, point.latitude, point.longitude, despawnsAt, now);
+    return db.one<SpawnRow>(INSERT_SPAWN, playerId, id, enemyId, point.latitude, point.longitude, despawnsAt, now);
+}
+
+/**
+ * Keeps a Slayer boss the player has brought by them: puts it on the map
+ * beside `here`, or moves it there once they've walked out of its reach.
+ * Returns the rows with it in place.
+ */
+function withSlayerBoss(db: Db, playerId: string, here: GeoPoint, rows: SpawnRow[], now: number): SpawnRow[] {
+    const boss = bossOnMap(db, playerId, now);
+    if (!boss) return rows;
+    const row = rows.find((entry) => entry.id === boss.spawnId);
+    if (row && distanceMetres(here, row) <= SPAWN_RULES.reachMetres) return rows;
+    const point = randomPointNear(here, createRng(randomSeed()));
+    if (row) {
+        db.run(MOVE_SPAWN, point.latitude, point.longitude, playerId, row.id);
+        return rows.map((entry) => (entry === row ? { ...row, ...point } : entry));
+    }
+    const placed = insertSpawn(db, playerId, boss.enemyId, point, boss.leavesAt - now, now, boss.spawnId);
+    return placed ? [...rows, placed] : rows;
 }
 
 /**
@@ -90,7 +119,7 @@ export function spawnsAround(
     const { db } = world;
     const memory = memoryOf(world, playerId);
     return db.transaction(() => {
-        const rows = db.all<SpawnRow>(FIND_SPAWNS, playerId);
+        const rows = withSlayerBoss(db, playerId, here, db.all<SpawnRow>(FIND_SPAWNS, playerId), now);
 
         // A copy, kept only if the transaction commits.
         const away = new Map(memory.outOfReachSince);
@@ -108,6 +137,7 @@ export function spawnsAround(
         for (const id of away.keys()) if (!keptIds.has(id)) away.delete(id);
 
         const walked = spendTravel(advanceTravel(memory.travel, here, now), MAX_SPAWNS - kept.length);
+        const riftWalk = riftRepository.countWalk(db, playerId, memory.riftWalk, legMetres(memory.travel, here, now), now);
         // From the last spawn made, not the newest still here: one walked or
         // driven away from has gone, but the gap still runs.
         const lastSpawnedAt = Math.max(memory.lastSpawnedAt, ...kept.map((row) => row.created_at));
@@ -125,6 +155,7 @@ export function spawnsAround(
 
         // Memory changes only once the writes have gone through.
         memory.travel = walked.travel;
+        memory.riftWalk = riftWalk;
         memory.lastSpawnedAt = missing > 0 ? now : lastSpawnedAt;
         memory.outOfReachSince = away;
         return kept.filter((row) => row.claimed_at === null).map((row) => toSpawn(row, away.get(row.id)));

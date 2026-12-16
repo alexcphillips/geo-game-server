@@ -11,7 +11,9 @@
         "typecheck": "tsc -p tsconfig.json",
         "test": "node --import tsx --test \"src/**/*.test.ts\"",
         "geo:sell-values": "tsx src/dev/geo-sell-values.ts",
-        "geo:data": "tsx src/dev/geo-data.ts"
+        "geo:data": "tsx src/dev/geo-data.ts",
+        "geo:mining-sim": "tsx src/dev/geo-mining-sim.ts",
+        "geo:foraging-sim": "tsx src/dev/geo-foraging-sim.ts"
     },
     "dependencies": {
         "@geo/shared": "*",

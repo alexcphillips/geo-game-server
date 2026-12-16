@@ -565,6 +565,167 @@ const MIGRATIONS: string[][] = [
     // it in memory whenever it hibernates (any quiet moment with sockets
     // open). One row per drop that matters, gone when they're back.
     [`CREATE TABLE gone (player_id TEXT PRIMARY KEY, since INTEGER NOT NULL) STRICT, WITHOUT ROWID;`],
+
+    // 7: foraging. A player's tree at a foraging place, saved so looking away
+    // and back doesn't reroll it: 24 h, or until it falls. `place_id` is the
+    // map's id for the place (from the tiles, or a hand-made place's), as the
+    // app sends it. `progress` is the tree as a walked-away Run left it (null:
+    // untouched). A player's expired trees go when they next roll one (by the
+    // primary key), so there's no index on `expires_at` to pay for.
+    //
+    // And loadouts can be tagged for foraging: SQLite can't change a CHECK,
+    // so the table is rebuilt.
+    [
+        `CREATE TABLE foraging_trees (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            place_id TEXT NOT NULL CHECK (length(place_id) <= 200),
+            tree TEXT NOT NULL,
+            progress TEXT,
+            expires_at INTEGER NOT NULL,
+            PRIMARY KEY (player_id, place_id)
+        ) STRICT, WITHOUT ROWID;`,
+        `CREATE TABLE loadouts_new (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            slot INTEGER NOT NULL CHECK (slot >= 0),
+            name TEXT NOT NULL CHECK (length(name) <= 20),
+            equipment TEXT NOT NULL DEFAULT '{}',
+            pet_id TEXT,
+            auto_for TEXT CHECK (auto_for IN ('combat', 'fishing', 'foraging')),
+            PRIMARY KEY (player_id, slot)
+        ) STRICT, WITHOUT ROWID;`,
+        `INSERT INTO loadouts_new (player_id, slot, name, equipment, pet_id, auto_for)
+            SELECT player_id, slot, name, equipment, pet_id, auto_for FROM loadouts;`,
+        `DROP TABLE loadouts;`,
+        `ALTER TABLE loadouts_new RENAME TO loadouts;`,
+        `CREATE UNIQUE INDEX loadouts_auto_for ON loadouts (player_id, auto_for) WHERE auto_for IS NOT NULL;`,
+    ],
+    // 8: caves, one per player per cave type, made on the first Run: the seed
+    // its rock is built from and the deepest point reached. Its chunks are
+    // built from the seed every time; only what the player changed is stored.
+    [
+        `CREATE TABLE caves (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            cave_id TEXT NOT NULL,
+            seed INTEGER NOT NULL,
+            deepest INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (player_id, cave_id)
+        ) STRICT, WITHOUT ROWID;`,
+        `CREATE TABLE cave_chunks (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            cave_id TEXT NOT NULL,
+            chunk TEXT NOT NULL,
+            changes TEXT NOT NULL,
+            PRIMARY KEY (player_id, cave_id, chunk)
+        ) STRICT, WITHOUT ROWID;`,
+    ],
+    // 9: loadouts can be tagged for mining, rebuilt as in 7.
+    [
+        `CREATE TABLE loadouts_new (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            slot INTEGER NOT NULL CHECK (slot >= 0),
+            name TEXT NOT NULL CHECK (length(name) <= 20),
+            equipment TEXT NOT NULL DEFAULT '{}',
+            pet_id TEXT,
+            auto_for TEXT CHECK (auto_for IN ('combat', 'fishing', 'foraging', 'mining')),
+            PRIMARY KEY (player_id, slot)
+        ) STRICT, WITHOUT ROWID;`,
+        `INSERT INTO loadouts_new (player_id, slot, name, equipment, pet_id, auto_for)
+            SELECT player_id, slot, name, equipment, pet_id, auto_for FROM loadouts;`,
+        `DROP TABLE loadouts;`,
+        `ALTER TABLE loadouts_new RENAME TO loadouts;`,
+        `CREATE UNIQUE INDEX loadouts_auto_for ON loadouts (player_id, auto_for) WHERE auto_for IS NOT NULL;`,
+    ],
+    // 10: what the player knows of their cave, per chunk: a bit per tile
+    // their lamp has lit or a card has revealed, as base64. Kept across Runs.
+    [
+        `CREATE TABLE cave_knowledge (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            cave_id TEXT NOT NULL,
+            chunk TEXT NOT NULL,
+            seen TEXT NOT NULL,
+            PRIMARY KEY (player_id, cave_id, chunk)
+        ) STRICT, WITHOUT ROWID;`,
+    ],
+    // 11: cave supplies packed at camp, slotted like bait (GEO_SUPPLY_*), and
+    // how many supply slots each player has unlocked.
+    [
+        `ALTER TABLE players ADD COLUMN supply_slots INTEGER NOT NULL DEFAULT 3 CHECK (supply_slots BETWEEN 1 AND 6);`,
+        `CREATE TABLE supply_pack (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            slot INTEGER NOT NULL CHECK (slot >= 0 AND slot < 6),
+            item_id TEXT NOT NULL,
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            PRIMARY KEY (player_id, slot)
+        ) STRICT, WITHOUT ROWID;`,
+        `CREATE UNIQUE INDEX supply_pack_one_slot_per_supply ON supply_pack (player_id, item_id);`,
+    ],
+    // 12: a cave Run that ended in death while the app wasn't open (left
+    // alone too long), kept on its cave until the app has shown its results.
+    [`ALTER TABLE caves ADD COLUMN unseen_run_id TEXT;`],
+    // 13: quality fish turned in at the Angler, one row per fish and tier (its item id).
+    [
+        `CREATE TABLE fish_log (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            item_id TEXT NOT NULL,
+            turned_in_at INTEGER NOT NULL,
+            PRIMARY KEY (player_id, item_id)
+        ) STRICT, WITHOUT ROWID;`,
+    ],
+    // 14: the camp meal in effect, and how many more fights it lasts.
+    [
+        `ALTER TABLE players ADD COLUMN meal_item_id TEXT;`,
+        `ALTER TABLE players ADD COLUMN meal_fights_left INTEGER NOT NULL DEFAULT 0 CHECK (meal_fights_left >= 0);`,
+    ],
+    // 15: the Slayer quest each player is on, if any.
+    [
+        `CREATE TABLE player_slayer (
+            player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+            quest_id TEXT NOT NULL,
+            kills INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),
+            tracked INTEGER NOT NULL DEFAULT 0,
+            started_at INTEGER NOT NULL,
+            boss_spawn_id TEXT,
+            boss_leaves_at INTEGER
+        ) STRICT, WITHOUT ROWID;`,
+    ],
+    // 16: the depths of the chests carried out of each cave (JSON list).
+    [`ALTER TABLE caves ADD COLUMN chests_taken TEXT NOT NULL DEFAULT '[]';`],
+    // 17: the museum (Curation): gear logged for good, and the pieces on
+    // display now, one per item, kept exactly as they went in.
+    [
+        `CREATE TABLE museum_log (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            item_id TEXT NOT NULL,
+            logged_at INTEGER NOT NULL,
+            PRIMARY KEY (player_id, item_id)
+        ) STRICT, WITHOUT ROWID;`,
+        `CREATE TABLE museum_items (
+            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            item_id TEXT NOT NULL,
+            inventory_id TEXT NOT NULL,
+            charges_left INTEGER,
+            reforge TEXT,
+            obtained_at INTEGER NOT NULL,
+            displayed_at INTEGER NOT NULL,
+            PRIMARY KEY (player_id, item_id)
+        ) STRICT, WITHOUT ROWID;`,
+    ],
+    // 18: the daily rift, one row per player: today's (UTC) walking toward
+    // it, and the spot last opened. Fishing water no longer has a tier, so
+    // hand-made fishing places drop theirs.
+    [
+        `CREATE TABLE rifts (
+            player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+            walk_day TEXT NOT NULL,
+            walked_metres REAL NOT NULL DEFAULT 0,
+            opened_day TEXT,
+            skill TEXT CHECK (skill IN ('mining', 'fishing', 'foraging', 'farming')),
+            latitude REAL,
+            longitude REAL,
+            closes_at INTEGER
+        ) STRICT, WITHOUT ROWID;`,
+        `UPDATE places SET settings = json_remove(settings, '$.fishing.tier') WHERE json_extract(settings, '$.fishing.tier') IS NOT NULL;`,
+    ],
 ];
 
 export function migrate(db: Db) {

@@ -62,6 +62,35 @@ export const MIN_DAMAGE_SHARE = 0.25;
 export const FARMING_FORTUNE_STAT: StatId = "farmingFortune";
 
 /**
+ * More logs and drops when a tree falls, the same way Farming Fortune works:
+ * each 100 adds the fall's haul again, the fraction left over is a chance of
+ * one more. Clean Fell adds some for that fall.
+ */
+export const FORAGING_FORTUNE_STAT: StatId = "foragingFortune";
+
+/** More Fatigue a fresh tree starts with: flat, added to `fatigue` in config/foraging.ts. */
+export const FORAGING_FATIGUE_STAT: StatId = "foragingFatigue";
+
+/** More Fishing Power: flat, added to the rod's power and the fishing level. */
+export const FISHING_POWER_STAT: StatId = "fishingPower";
+
+/**
+ * More from every ore deposit mined, the same way: each 100 adds the
+ * deposit's amount again, the fraction left over is a chance of one more.
+ * Not special finds.
+ */
+export const MINING_FORTUNE_STAT: StatId = "miningFortune";
+
+/**
+ * How much more a cave Run's pack carries, by weight: flat, added to
+ * `run.pack.capacity` in config/mining.ts. From gear, talismans and pets.
+ */
+export const PACK_CAPACITY_STAT: StatId = "packCapacity";
+
+/** How much more light a cave Run's lamp starts with and holds: flat, added to `run.startLight` in config/mining.ts. */
+export const LAMP_LIGHT_STAT: StatId = "lampLight";
+
+/**
  * How likely pests are to arrive on a farm, as a multiplier on 1: a percent
  * -0.25 = 25% less likely. Swarms that force pests ignore it.
  */
@@ -189,6 +218,8 @@ export type Condition =
      * like an oil that makes burns hurt more.
      */
     | { type: "damageFromStatus"; status?: string }
+    /** The damage in this event is a critical hit. `damageTaken` only. */
+    | { type: "crit" }
     | { type: "not"; condition: Condition }
     /** At least one holds. (A plain list already means "all".) */
     | { type: "any"; conditions: Condition[] };
@@ -305,6 +336,8 @@ export type CardDef = {
      * `lacksStatus self <its status>` can't be recast while it lasts.
      */
     playableIf?: Condition[];
+    /** After it's played, how many of the player's turns it can't be played. Omit = none. */
+    cooldown?: number;
 };
 
 /**
@@ -316,6 +349,8 @@ export type FoodDef = {
     name: string;
     /** e.g. "spicy", for conditions like "spicy food heals more". */
     tags?: string[];
+    /** Eating it in a fight doesn't take the turn; one quick food a turn. */
+    quick?: boolean;
     /** What eating it does to the eater (`self`), in order. */
     actions: Action[];
     /** Food-only rules, heard only when this food is eaten. */
@@ -348,6 +383,8 @@ export type CardInstance = {
     instanceId: string;
     cardId: string;
     chargesLeft: number;
+    /** Turns of the player's own before it can be played again; 0 or absent = ready. */
+    cooldownLeft?: number;
 };
 
 /** One lunchbox slot: a stack of one food. */
@@ -391,6 +428,8 @@ export type Combatant = {
     hand?: CardInstance[];
     /** Players only: food packed for this Run. */
     lunchbox?: LunchboxSlot[];
+    /** Players only: they've had a quick food this turn (`FoodDef.quick`). */
+    ateQuick?: boolean;
     /** Players only: the wielded weapon's tags, e.g. ["dagger", "melee"]. */
     weaponTags?: string[];
     /** Players only: the off-hand's type, e.g. ["shield"]; empty with nothing (or untyped gear) there. */

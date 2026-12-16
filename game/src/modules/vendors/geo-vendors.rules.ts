@@ -1,7 +1,8 @@
 import type { GeoRarity, GeoVendor } from "@geo/shared";
-import { CONTENT, npcBuys, sellValueOf, type VendorDef } from "../../content";
+import { CONTENT, FILLET, npcBuys, sellValueOf, type VendorDef } from "../../content";
 import type { StatModifier } from "../../engine/engine.types";
 import { applyModifiers } from "../../engine/stats";
+import { CURATION } from "../../content";
 
 /** Vendor prices, with no database: the Worker's vendors module uses them. */
 
@@ -42,5 +43,7 @@ export function toVendorView(vendor: VendorDef, modifiers: StatModifier[]): GeoV
             ) as Record<GeoRarity, number>,
         }),
         ...(vendor.petUpgrades && { petUpgrades: true }),
+        ...(vendor.fish && { fish: { fillet: FILLET } }),
+        ...(vendor.museum && { museum: { xp: CURATION.xp, milestones: CURATION.milestones.map((milestone) => milestone.logged) } }),
     };
 }

@@ -10,5 +10,8 @@ export default {
     strength: 1.2,
     distance: 8,
     moves: { run: 2, thrash: 2, dive: 4, rest: 2, jump: 0 },
+    traits: ["deepdiver"],
+    times: ["night"],
+    baits: ["grub-bait"],
     xp: 60,
 } satisfies Fish;

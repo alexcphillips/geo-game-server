@@ -9,6 +9,7 @@ export default {
     stats: [{ label: "Damage", value: "250% of Attack" }],
     skill: "combat",
     maxCharges: 30,
+    cooldown: 3,
     targets: "enemy",
     actions: [
         { type: "attack", to: "other", amount: { stat: "attack", multiplier: 2.5 }, delivery: "melee" },

@@ -20,10 +20,6 @@ export const GEO_PLACE_REACH_METRES = 40;
 /** `GET /geo/places` lists active places this far from the point, in metres. */
 export const GEO_PLACES_RADIUS_METRES = 2_000;
 
-/** Fishing tiers, poorest first: each lets rarer fish bite. */
-export const GEO_FISHING_TIERS = ["puddle", "pond", "lake", "open"] as const;
-export type GeoFishingTier = (typeof GEO_FISHING_TIERS)[number];
-
 /** What a fishing place's water is called in the place modal. */
 export const GEO_FISHING_WATERS = ["pond", "lake", "river", "ocean", "harbour", "pier"] as const;
 export type GeoFishingWater = (typeof GEO_FISHING_WATERS)[number];
@@ -34,7 +30,6 @@ export type GeoFishingWater = (typeof GEO_FISHING_WATERS)[number];
  */
 export type GeoPlaceSettings = {
     fishing?: {
-        tier?: GeoFishingTier;
         water?: GeoFishingWater;
     };
 };

@@ -186,7 +186,7 @@ describe("inbox, feedback and suggestions", () => {
             latitude: 51.502,
             longitude: -0.12,
             suggestionId: created.body.id,
-            settings: { fishing: { tier: "pond" } },
+            settings: { fishing: { water: "pond" } },
         });
         expect(place.status, JSON.stringify(place.body)).toBe(201);
         expect(place.body.suggestionId).toBe(created.body.id);

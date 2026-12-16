@@ -23,20 +23,20 @@ try {
         state.inventory.find((entry) => entry.id === inventoryId)?.itemId;
     const slotPath = (path: string, slot: number) => path.replace(":slot", String(slot));
     const wear = (slot: number) => call<{ error: string }>("POST", slotPath(GEO_API_PATHS.me.wearLoadout, slot), token);
-    const startFishing = () => call<GeoFishingRunView & { error: string }>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" });
+    const startFishing = () => call<GeoFishingRunView & { error: string }>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "smoke-pond" });
     const leaveFishing = (runId: string) => call("POST", GEO_API_PATHS.fishing.leave.replace(":runId", runId), token);
 
     let state = await me();
     assert.equal(state.wardrobe.slots, GAME_CONFIG.wardrobe.startingSlots);
     assert.deepEqual(
         state.wardrobe.loadouts.map((loadout) => loadout.name),
-        ["Combat", "Fishing"],
+        ["Combat", "Fishing", "Foraging", "Mining"],
     );
     assert.equal(state.wardrobe.activeSlot, 0);
     assert.equal(itemOf(state, state.equipment.mainHand), "bronze-dagger");
     assert.equal(itemOf(state, state.wardrobe.loadouts[1]?.equipment.mainHand), "twig-rod");
-    assert.deepEqual(state.wardrobe.loadouts.map((loadout) => loadout.autoFor), ["combat", "fishing"]);
-    step("a new player has Combat (worn) and Fishing loadouts, tagged for auto-swap");
+    assert.deepEqual(state.wardrobe.loadouts.map((loadout) => loadout.autoFor), ["combat", "fishing", "foraging", "mining"]);
+    step("a new player has Combat (worn), Fishing, Foraging and Mining loadouts, tagged for auto-swap");
 
     const freeSwap = await startFishing();
     assert.equal(freeSwap.status, 201, JSON.stringify(freeSwap.body));
@@ -83,7 +83,7 @@ try {
     assert.equal(renamed.status, 200);
     assert.equal((await me()).wardrobe.loadouts[0]?.name, "Fight");
     assert.equal((await call("PUT", slotPath(GEO_API_PATHS.me.loadout, 0), token, { name: "", save: false })).status, 400);
-    assert.equal((await call("PUT", slotPath(GEO_API_PATHS.me.loadout, 2), token, { name: "Nope", save: false })).status, 404);
+    assert.equal((await call("PUT", slotPath(GEO_API_PATHS.me.loadout, 4), token, { name: "Nope", save: false })).status, 404);
     assert.equal((await wear(GAME_CONFIG.wardrobe.startingSlots)).status, 400);
     step("rename; empty names, renaming an empty slot and slots not owned: refused");
 
@@ -123,13 +123,14 @@ try {
     await call("POST", GEO_API_PATHS.runs.flee.replace(":runId", fight.body.run.id), token);
     step("then starting a fight swaps back to the Combat loadout");
 
-    const saved = await call("PUT", slotPath(GEO_API_PATHS.me.loadout, 3), token, { name: "Spare", save: true });
+    const bought = GAME_CONFIG.wardrobe.startingSlots;
+    const saved = await call("PUT", slotPath(GEO_API_PATHS.me.loadout, bought), token, { name: "Spare", save: true });
     assert.equal(saved.status, 200);
-    assert.equal((await me()).wardrobe.activeSlot, 3);
-    assert.equal((await call("DELETE", slotPath(GEO_API_PATHS.me.loadout, 3), token)).status, 200);
+    assert.equal((await me()).wardrobe.activeSlot, bought);
+    assert.equal((await call("DELETE", slotPath(GEO_API_PATHS.me.loadout, bought), token)).status, 200);
     state = await me();
     assert.equal(state.wardrobe.activeSlot, null);
-    assert.equal(state.wardrobe.loadouts.length, 2);
+    assert.equal(state.wardrobe.loadouts.length, 4);
     assert.equal(itemOf(state, state.equipment.mainHand), "bronze-dagger", "clearing a loadout leaves the gear on");
     step("save into the bought slot makes it active; clearing it leaves nothing active");
 

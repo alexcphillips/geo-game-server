@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
     GEO_API_PATHS,
     GEO_LUNCHBOX_STACK_SIZE,
+    GEO_MEAL_FIGHTS,
     GEO_TALISMAN_BAG_FULL,
     GEO_TALISMAN_BAG_PAGE_SIZE,
     type GeoMeResponse,
+    type GeoRunResponse,
 } from "@geo/shared";
 import { GAME_CONFIG } from "../../game/src/content";
 import { addCoins } from "../src/modules/player/player.repository";
@@ -162,6 +164,38 @@ describe("player", () => {
         const forgot = await call<GeoMeResponse>("DELETE", me.camp, token);
         expect(forgot.body.camp).toBeNull();
         expect((await call("PUT", me.camp, token, { position: AWAY })).status).toBe(400);
+    });
+
+    it("eats a camp meal only at camp, and spends it a fight at a time", async () => {
+        const { token, id, me: read } = await newPlayer("diner");
+        await grant(id, "pumpkin-soup", 2);
+        await grant(id, "bread", 1);
+        const eat = (itemId: string, position: unknown) => call<GeoMeResponse>("POST", me.meal, token, { itemId, position });
+        expect((await read()).meal).toBeNull();
+        expect((await eat("pumpkin-soup", CAMP)).status).toBe(400);
+        await call("PUT", me.camp, token, { position: CAMP });
+        expect((await eat("pumpkin-soup", AWAY)).status).toBe(400);
+        expect((await eat("bread", CAMP)).status).toBe(400);
+        expect((await eat("pumpkin-soup", undefined)).status).toBe(400);
+        // A meal isn't lunchbox food.
+        expect((await call("PUT", path(me.lunchboxSlot, { slot: 0 }), token, { itemId: "pumpkin-soup", quantity: 1, position: CAMP })).status).toBe(400);
+
+        const ate = await eat("pumpkin-soup", CAMP);
+        expect(ate.status, JSON.stringify(ate.body)).toBe(200);
+        expect(ate.body.meal).toEqual({ itemId: "pumpkin-soup", activity: "combat", fightsLeft: GEO_MEAL_FIGHTS });
+        expect(amountOf(ate.body, "pumpkin-soup")).toBe(1);
+
+        const started = await call<GeoRunResponse>("POST", GEO_API_PATHS.runs.start, token, { kind: "combat", enemyId: "green-slime" });
+        expect(started.status).toBe(201);
+        expect(started.body.log).toContainEqual({ type: "barrier", target: "player", amount: 10 });
+        expect((await eat("pumpkin-soup", CAMP)).status).toBe(400);
+        expect((await read()).meal?.fightsLeft).toBe(GEO_MEAL_FIGHTS - 1);
+        await call("POST", path(GEO_API_PATHS.runs.flee, { runId: started.body.run.id }), token);
+
+        await inWorld((db) => db.run(`UPDATE players SET meal_fights_left = 0 WHERE id = ?;`, id));
+        expect((await read()).meal).toBeNull();
+        const plain = await call<GeoRunResponse>("POST", GEO_API_PATHS.runs.start, token, { kind: "combat", enemyId: "green-slime" });
+        expect(plain.body.log.some((entry) => entry.type === "barrier")).toBe(false);
     });
 
     it("moves coins to and from the bank at camp, through the ledger", async () => {

@@ -1,5 +1,7 @@
-import type { GeoChestTier, GeoFarmGround, GeoFarmWeather, GeoFishingTier, GeoLoadoutActivity, GeoQualityTier, GeoWorldHabitat, GeoWorldWaterKind } from "@geo/shared";
+import type { GeoChestTier, GeoFarmGround, GeoFarmWeather, GeoFishTime, GeoFishingActivity, GeoLoadoutActivity, GeoQualityTier, GeoWorldHabitat, GeoWorldWaterKind } from "@geo/shared";
 import type { Action, Amount, Condition, EffectDef, StatModifier } from "../engine/engine.types";
+import type { AxeTag, ForageStep, ForagingFamily, TreeEvent, TreeGrowth, TreeShape, TreeTrait } from "./foraging";
+import type { ExcavationCapability, ExposureKind, MiningCategory, MiningFootprint, MiningReveal, CardSupplyKind, TileMaterial, TilePhysics } from "./mining";
 
 /**
  * The models for every file in `geo/data/`. A data file imports its model
@@ -112,8 +114,57 @@ export type Card = ItemBase & {
      * meanwhile. `self` is the player, `other` the target.
      */
     playableIf?: Condition[];
+    /**
+     * Combat: after it's played, it can't be played again for this many of
+     * your turns. Omit = playable every turn. Counted per fight.
+     */
+    cooldown?: number;
     /** Fishing cards only: whether it raises or lowers catch quality. */
     finesse?: "raises" | "lowers";
+    /** Foraging cards only (and every one needs it): how it plays in a tree Run. */
+    forage?: {
+        /** Its job in a hand: chop, notch, strip, tap, inspect, recover. */
+        family: ForagingFamily;
+        /** Fatigue it costs to play. Negative gives Fatigue back (Recover cards). */
+        fatigue: number;
+        /** The axe tag it needs: chop, heavy, notch, strip, careful, tap. Omit = any axe plays it. */
+        axeTag?: AxeTag;
+        /** Playable once per Run, however many charges it has. Default false. */
+        oncePerRun?: boolean;
+        /** Aimed at a growth or event rather than the tree (the Wildlife tag). Default false. */
+        wildlife?: boolean;
+        /** How much growths react: each point scatters a grub. Chop family only. Default 1 for Chop, 0 for the rest. */
+        noise?: number;
+        /** What it does, in order (`ForageStep` in content/foraging.ts). Default none. */
+        steps?: ForageStep[];
+    };
+    /** Mining cards only: how it plays in a cave Run (`mining/cave-run.ts`). */
+    mine?: {
+        /** Its main job: info, traversal, resource, hazard. */
+        category: MiningCategory;
+        /** Lamp light it burns to play. Stronger cards cost more. */
+        light: number;
+        /** The tiles it acts on (`MiningFootprint` in content/mining.ts). */
+        footprint: MiningFootprint;
+        /** Breaks the footprint's tiles with this capability (config/mining `capabilities`); `pick` needs a pickaxe held. Omit = digs nothing, or digs with what `uses` gives. */
+        dig?: ExcavationCapability;
+        /**
+         * Uses up one packed supply of this kind: a charge's capability does
+         * the digging; fuel refills the lamp. (Ropes, ladders, rails and
+         * lifts are laid with the Build action, not a card.)
+         */
+        uses?: CardSupplyKind;
+        /** What it shows the player in its footprint, through rock (`MiningReveal` in content/mining.ts). Omit = nothing. */
+        reveal?: MiningReveal;
+        /** `"ore"`: digs only the ore in its footprint; the rock around is left whole and doesn't stop it. Needs a dig. */
+        only?: "ore";
+        /** Mining Fortune added for the ore this play mines, on top of the player's. Needs a dig. */
+        fortune?: number;
+        /** `"rubble"`: what it breaks turns to rubble instead of open space, and falls; ore and loose tiles are left. Needs a dig. */
+        leaves?: "rubble";
+        /** Exposure it takes off, after this play's own exposure tick. */
+        ease?: number;
+    };
 };
 
 /** A main-hand weapon. */
@@ -151,6 +202,40 @@ export type Rod = ItemBase &
             maxRarity: Rarity;
             /** The best quality it can land. null: never a quality catch. */
             maxTier: GeoQualityTier | null;
+            /** 0–1: the rarity just past `maxRarity` can bite too, at this share of its weight. Unset: 0. */
+            stretch?: number;
+        };
+    };
+
+/** A foraging axe: main-hand gear (not a weapon) that decides which foraging cards a Run can play. */
+export type Axe = ItemBase &
+    EquipmentRules & {
+        axe: {
+            /** The foraging card tags it plays (a card's `forage.axeTag`). Cards with no tag play with any axe. */
+            tags: AxeTag[];
+            /** Extra Integrity damage on every chop. Default 0. */
+            chop?: number;
+            /** Extra pieces each Strip card takes. Default 0. */
+            strip?: number;
+            /** Extra resin each turn while tapped. Default 0. */
+            tap?: number;
+        };
+    };
+
+/**
+ * A mining pickaxe: main-hand gear (not a weapon) that gives mining cards
+ * the `pick` capability, breaking tiles up to its tier.
+ */
+export type Pickaxe = ItemBase &
+    EquipmentRules & {
+        pickaxe: {
+            /**
+             * The toughest ore it breaks (a deposit's `tier`); any pickaxe
+             * breaks plain rock. At most config/mining
+             * `capabilities.pick.breaks`, which is no more than the
+             * strongest charge.
+             */
+            tier: number;
         };
     };
 
@@ -168,6 +253,8 @@ export type Material = ItemBase & {
      * `ratio` of this into one. One-way; worth exactly ratio × this.
      */
     compact?: { ratio: number };
+    /** How much one weighs in a cave Run's pack (`run.pack.capacity` in config/mining.ts). Default 1. */
+    weight?: number;
 };
 
 /** Packed in the lunchbox; eating it in a Run uses the turn. */
@@ -176,6 +263,21 @@ export type Food = ItemBase & {
     stackSize?: number;
     /** Heals the eater this much (never raised by Mending), and adds a Heals row. */
     heal?: number;
+    /** In a fight, eating it doesn't take the turn (one quick food a turn). */
+    quick?: boolean;
+    /**
+     * Makes it a camp meal instead of lunchbox food: eaten at camp, these
+     * count like gear for its activity until its uses run out. One meal at a
+     * time. A meal has no heal, actions or effects of its own.
+     */
+    meal?: {
+        modifiers?: StatModifier[];
+        effects?: Effect[];
+        /** What it's for. Default `combat`; a gathering meal's modifiers count only in that skill's Runs. */
+        activity?: GeoLoadoutActivity;
+        /** Fights, cave trips, trees or casts it lasts. Default GEO_MEAL_FIGHTS. */
+        lasts?: number;
+    };
     /** e.g. "spicy", for foodHasTag conditions. */
     tags?: string[];
     /** Done to the eater (`self`) after the heal, e.g. applyStatus "well-fed". */
@@ -192,6 +294,68 @@ export type Bait = ItemBase & {
     scent: number;
     /** Draws sea creatures and makes the bite come sooner. */
     chum?: boolean;
+};
+
+/** Packed at camp like the lunchbox, and used up in a cave Run. */
+export type Supply = ItemBase & {
+    /** Default 99. */
+    stackSize?: number;
+    /** What it does in a cave, by kind. */
+    supply:
+        | {
+              kind: "fuel";
+              /** Lamp light it adds. */
+              light: number;
+          }
+        | {
+              kind: "charge";
+              /** What it breaks when a card like Breach uses it: "demolition", "precision"… */
+              capability: ExcavationCapability;
+              /** How loud it is: creatures are drawn to noise. */
+              noise: number;
+          }
+        | {
+              kind: "rope" | "ladder";
+              /** Tiles of climb it covers once placed. Ropes and ladders stay where they're placed. */
+              length: number;
+          }
+        | {
+              /**
+               * Transport, laid with the Build action: `rail` along the floor
+               * (up or down a tile at a time), `lift` up or down a shaft. A
+               * line is ridden from one end to another, instantly and for
+               * nothing. It stays, and the tiles under it don't regrow.
+               */
+              kind: "rail" | "lift";
+              /** Tiles it lays. */
+              length: number;
+          }
+        | {
+              /**
+               * Planks laid with the Build action across open air: a flat
+               * bridge, or stairs a tile up or down per tile across. A floor
+               * for the tile above it; the player can drop down through it,
+               * and climb up through it only on a rope or ladder. It stays,
+               * and the tiles it's in don't regrow.
+               */
+              kind: "platform";
+              /** Tiles it lays. */
+              length: number;
+          }
+        | {
+              /**
+               * A torch, set with the Build action in an open tile by rock
+               * to fix it to. It lights `run.torch.radius` tiles round it for
+               * good, like the lamp (known, and ore's glints), and its light
+               * can be walked with the lamp out at no HP. It stays.
+               */
+              kind: "torch";
+          };
+    /**
+     * Mining (or other) levels needed to pack it, e.g. `[{ skill: "mining", level: 10 }]`.
+     * Default none.
+     */
+    skills?: { skill: string; level: number }[];
 };
 
 /** Keys, nets, lenses: anything else. */
@@ -278,7 +442,7 @@ export type PetItem = ItemBase & {
 // Everything else
 
 export type FishIntent = "run" | "thrash" | "dive" | "rest" | "jump";
-export type FishTrait = "slippery" | "linebreaker" | "deepdiver";
+export type FishTrait = "slippery" | "linebreaker" | "deepdiver" | "skittish" | "acrobat" | "bulldog";
 
 /** A fish that bites in rod fishing. Makes the items `fish.<id>` and `fish.<id>.<tier>`. */
 export type Fish = {
@@ -299,8 +463,63 @@ export type Fish = {
     moves: Record<FishIntent, number>;
     /** Special behaviour, in code. */
     traits?: FishTrait[];
+    /** Times of day it bites in. Unset or empty: any time. */
+    times?: GeoFishTime[];
+    /** Weather it bites in. Unset or empty: any weather. */
+    weather?: GeoFarmWeather[];
+    /** Bait item ids it goes for: with one on the hook it's `likedBait` times likelier. */
+    baits?: string[];
     /** Fishing XP for landing one. */
     xp: number;
+};
+
+/**
+ * A tree species for foraging Runs. Everything it gives is an ordinary
+ * `foraging` material with a file of its own (`materials/foraging/`).
+ */
+export type TreeSpecies = {
+    /** Must match the file name. */
+    id: string;
+    name: string;
+    /** Flavour text. */
+    description: string;
+    /** What it's best for, shown in the Run menu, e.g. "Best for resin". */
+    role: string;
+    /** How often it's the tree at a foraging place, against the other species. */
+    weight: number;
+    /** How much chopping it takes to fall. */
+    integrity: number;
+    /** Where Sapwood and Heartwood start, as shares of Integrity left (0–1). Unset = config/foraging `layers`. */
+    layers?: { sapwood: number; heartwood: number };
+    /** What the fall gives. */
+    logs: ItemAmount;
+    /** The bark item, and how much bark the tree has. */
+    bark: ItemAmount;
+    /** The branch item, and how many branches. */
+    branches: ItemAmount;
+    /** The canopy's fruit or seeds, and how many. */
+    canopy: ItemAmount;
+    /** The tree's resin pool: Tap draws from it until it runs dry. */
+    resin: number;
+    /** The material a cut into the Sapwood gives. */
+    sapwood: string;
+    /** The material a cut into the Heartwood gives. */
+    heartwood: string;
+    /** Trait weights on this species, by trait id. Unlisted = the trait's weight in config/foraging. */
+    traitWeights?: Partial<Record<TreeTrait, number>>;
+    /** Weights for what lives on this species, by growth id. Unlisted = the growth's weight in config/foraging. 0 = never. */
+    growthWeights?: Partial<Record<TreeGrowth, number>>;
+    /** Foraging XP for felling one, on top of the XP for what the Run took (config/foraging `xp`). */
+    xp: number;
+    /** How it's drawn: SVG from parts until painted art exists. */
+    art: {
+        shape: TreeShape;
+        /** Colours, e.g. "#6b4a33". */
+        trunk: string;
+        mark: string;
+        leaf: string;
+        fruit: string;
+    };
 };
 
 /**
@@ -611,6 +830,10 @@ export type Vendor = {
     reforge?: { cost: Record<Rarity, number> };
     /** Gives the vendor a Pets tab to raise a pet's rarity, at its `upgrades` price (Kat). */
     petUpgrades?: boolean;
+    /** Gives the vendor the fish log and fillet tabs, for quality fish (the Angler). */
+    fish?: boolean;
+    /** Gives the vendor the museum tab: gear on display for Curation XP and milestone chests (the Curator). */
+    museum?: boolean;
 };
 
 /** Which gear a reforge can land on. Armor is the off hand, head, chest, hands, legs, cloak and belt; never rings or amulets. */
@@ -840,6 +1063,30 @@ export type Quest = {
     rewards: QuestRewards;
 };
 
+export type SlayerTier = {
+    /** Enemies whose kills count, by id. They spawn anywhere for the player while hunted. */
+    targets: string[];
+    /** How many to kill before the boss comes. */
+    kills: number;
+    /** The boss, by enemy id. It must always give `chests`, which are the quest's reward, and have `leavesAfterWinning`. */
+    boss: string;
+    /** Coins to start. */
+    cost: number;
+    /** The Slayer level it needs. */
+    level: number;
+    /** Slayer XP for beating the boss. */
+    xp: number;
+};
+
+/** One line of Slayer quests. See data/slayer/README.md. */
+export type SlayerLine = {
+    /** Must match the file name. */
+    id: string;
+    name: string;
+    /** Easiest first. */
+    tiers: SlayerTier[];
+};
+
 // ---------------------------------------------------------------------------
 // config/
 
@@ -866,6 +1113,8 @@ export type StarterKitConfig = {
     lunchbox: ItemAmount[];
     /** Packed into the bait slots, slot by slot. */
     bait: ItemAmount[];
+    /** Packed into the supply slots, slot by slot: at most the starting slots, one stack of a supply each. */
+    supplies: ItemAmount[];
 };
 
 export type SpawnsConfig = {
@@ -995,18 +1244,26 @@ export type FishingConfig = {
         /** Chance a catch is a sea creature to fight instead. */
         seaCreatureChance: number;
     };
-    /** How often each rarity bites, when the water allows it. */
+    /** How often each rarity bites, when the rod allows it. */
     rarityWeight: Record<Rarity, number>;
-    /** Which rarities can bite in each water. */
-    waterRarities: Record<GeoFishingTier, Rarity[]>;
     /** Quality thresholds × this: rarer fish need more Finesse. */
     rarityDifficulty: Record<Rarity, number>;
     /** Fishing Power a fish of this rarity shrugs off: only power above it reels faster and tires it quicker. */
     rarityPower: Record<Rarity, number>;
+    /** Each point of bait Scent past 1 makes every bite rarer than common this much likelier (0.5 = +50%). */
+    scentBoost: number;
+    /** Every bite rarer than common is this many times likelier at a spot this lively, on top of Scent. */
+    activityBoost: Record<GeoFishingActivity, number>;
+    /** A fish is this many times likelier with a bait it goes for on the hook. */
+    likedBait: number;
+    /** The hour (0–23, the player's clock) each time of day starts. */
+    timesOfDay: Record<GeoFishTime, number>;
     /** Turns a clean fight should take. Past par, nothing earns Finesse and each turn costs 1. */
     parTurns: Record<Rarity, number>;
     /** NPC sell value of a regular (non-quality) fish, by its rarity. */
     sellValue: Record<Rarity, number>;
+    /** Regular fish a quality one fillets into, by its tier: any whole number from `min` to `max`, rolled per fish. */
+    fillet: Record<GeoQualityTier, { min: number; max: number }>;
     tuning: {
         /** The sweet zone's bottom, as a share of the line's cap. */
         zoneLow: number;
@@ -1018,10 +1275,271 @@ export type FishingConfig = {
         maxTurns: number;
     };
     /**
-     * The enemies a sea creature can be in each water, picked by weight. An
-     * empty list means no sea creatures bite there at all.
+     * The enemies a sea creature can be, picked by weight. An empty list
+     * means no sea creatures bite at all.
      */
-    seaCreatures: Record<GeoFishingTier, { enemyId: string; weight: number }[]>;
+    seaCreatures: { enemyId: string; weight: number }[];
+};
+
+export type ForagingConfig = {
+    /** Fatigue at the start of a Run. */
+    fatigue: number;
+    /** Notch on the tree: at most `max`, and each adds `damage` to later chops. */
+    notch: { max: number; damage: number };
+    /** Stripped bark: once fewer than `below` bark are left, every hit deals `bonus` more. */
+    strippedBark: { below: number; bonus: number };
+    /** Resin a tapped tree gives each turn's end (plus the axe's tap bonus). */
+    tap: { perTurn: number };
+    /** A Sap Surge lasts `turns` turns and multiplies Tap by `multiplier`. */
+    sapSurge: { turns: number; multiplier: number };
+    /** Rotten: damage × `damage`, Integrity × `integrity`, events roll at `eventChance`. */
+    rotten: { damage: number; integrity: number; eventChance: number };
+    /** Ancient: Integrity × `integrity` (deeper layers). */
+    ancient: { integrity: number };
+    /** Sap-rich: resin pool × `resin`, and Tap gives `tap` a turn instead of `tap.perTurn`. */
+    sapRich: { resin: number; tap: number };
+    /** Bracket Fungus eats 1 bark a turn and grows `growth` from it (`coveredGrowth` on a Fungus-covered tree). */
+    fungus: { growth: number; coveredGrowth: number };
+    /** The canopy grows to at most this many times what it starts with. */
+    canopyMax: number;
+    /**
+     * What a chop finds: one growth by weight, with at most `max` on the tree
+     * at once. At `loud` noise or more animals weigh `animals` times as much;
+     * at 0 noise none come. Cut to the Sapwood or Heartwood, a find starts
+     * with `deeper` more.
+     */
+    find: { max: number; loud: number; animals: number; deeper: { sapwood: number; heartwood: number } };
+    /** The beehive makes this much honey, and grows this much fruit, each turn. Full, it swarms. */
+    hive: { honey: number; fruit: number };
+    /** Grubs gained each turn, and the turns they sit out before a woodpecker comes. */
+    grubs: { growth: number; woodpeckerAfter: number };
+    /** A woodpecker eats `eats` grubs a turn; after `drillTurns` turns of it a hollow opens. */
+    woodpecker: { eats: number; drillTurns: number };
+    /** Turns a squirrel stays before it runs off with its stash. */
+    squirrelTurns: number;
+    /** Heart Rot turns 1 log to punk wood each turn, down to the last; each one adds `damage` to every chop. */
+    heartRot: { damage: number };
+    /** A Glowcap opens every `every` turns, for one turn: `open` caps then, else 1. */
+    glowcap: { every: number; open: number };
+    /** Raiding the squirrel's stash: the fruit, and a roll of `pools` for every `per` fruit. */
+    stash: { per: number; pools: ChestPool[] };
+    /** Harvesting honeyed fungus: the fungus, and a roll of `pools` for every `per` of it (at least one). */
+    honied: { per: number; pools: ChestPool[] };
+    /** What's inside an open hollow. */
+    hollowLoot: ChestPool[];
+    /** Items the rules give that no species names: Tap's resin, a Rotten tree's heartwood, the Burl. */
+    items: { resin: string; punkWood: string; burl: ItemAmount };
+    /** Where Sapwood and Heartwood start, as shares of Integrity left, unless a species sets its own. */
+    layers: { sapwood: number; heartwood: number };
+    /** How long a rolled tree stays saved for a player at a place, unless harvested first. */
+    savedTreeHours: number;
+    /** Foraging XP for each one a Run takes, by item id, felled or not. Unlisted gives none. Felling adds the species' `xp`. */
+    xp: Record<string, number>;
+    /** Chance a tree rolls a second trait. */
+    secondTraitChance: number;
+    /** Chance each turn that an event is telegraphed. */
+    eventChance: number;
+    /** Every trait: how it reads and how often it rolls. */
+    traits: Record<
+        TreeTrait,
+        {
+            name: string;
+            description: string;
+            visible: boolean;
+            clue: string;
+            weight: number;
+            /** What the trait can give, each rolled on its own (0–1), e.g. a hollow's owl feather. Default none. */
+            drops?: { itemId: string; chance: number }[];
+        }
+    >;
+    /**
+     * Every growth: how it reads, what it gives (`itemId`; none for the
+     * woodpecker, and the squirrel gives the fruit it took), the most it can
+     * hold (`max`) and its `weight` to be what a chop finds.
+     *
+     * `quantity` is how much it holds when it turns up (Bracket Fungus: its
+     * size; woodpecker: holes drilled; squirrel: fruit stashed). `harvestFatigue` is extra Fatigue to harvest it (default
+     * 0); for the Beehive, Smoke the Hive waives it.
+     */
+    growths: Record<TreeGrowth, { name: string; description: string; itemId?: string; quantity: number; max: number; harvestFatigue?: number; weight: number }>;
+    /** Every event: how it reads, and its warning a turn ahead. */
+    events: Record<TreeEvent, { name: string; warning: string; description: string }>;
+};
+
+/** A stretch of a cave by depth. */
+export type CaveBand = {
+    /** Shown in the app, e.g. "Upper tunnels". */
+    name: string;
+    /** Tiles below the entrance where it starts. The first band starts at 0. */
+    fromDepth: number;
+    /** Exposure gained each card play while here. Default 0 (safe). */
+    exposure?: number;
+    /**
+     * What an ore tile here holds: one weighted pick, fixed per tile by the
+     * cave's seed. `quantity` is rolled when it's mined, with Mining Fortune;
+     * each tile mined gives `xp` Mining XP, whatever the roll.
+     * Taken, it refills its tile after `regrowHours` (default `run.regrowHours`
+     * in config/mining.ts), even in a dug tunnel.
+     */
+    /** `tier`: how tough the ore is, the pickaxe tier (or charge) needed to take it. Default 1. */
+    deposits: { itemId: string; weight: number; quantity: Range; xp: number; tier?: number; regrowHours?: number }[];
+    /**
+     * Special finds: each a `chance` with every ore tile mined here. One rides
+     * in the pack unopened and opens on `opens` when the player walks out;
+     * it's lost if they die. Default none.
+     */
+    finds?: { itemId: string; chance: number; opens: ChestPool[] }[];
+    /** Share (0–1) of rock that's ore, in small clumps. Default 0.04. */
+    ore?: number;
+    /** Share (0–1) of rock that's rubble or sand, which falls into open space below. Default 0. */
+    loose?: number;
+    /** Share (0–1) of open floor tiles that hold a puddle. Default 0. */
+    water?: number;
+};
+
+/**
+ * A cave type, picked at a mining hotspot. Each player has one cave of each
+ * type, which persists and grows as they dig. Everything it gives is an
+ * ordinary item with a file of its own.
+ */
+export type CaveType = {
+    /** Must match the file name. */
+    id: string;
+    name: string;
+    /** Flavour text. */
+    description: string;
+    /** What it's best for, shown in the picker, e.g. "Ores and geodes". */
+    role: string;
+    /** What wears you down here: heat, cold, gas. */
+    exposure: ExposureKind;
+    /** By depth, shallowest first. */
+    bands: CaveBand[];
+    /** The set piece (`data/set-pieces/`) stamped at the top of the cave: the player starts on its `@`. */
+    entrance: string;
+    /** Set pieces a chunk may hold: one weighted pick among those whose `fromDepth` the chunk is at or below. Default none. */
+    setPieces?: { id: string; weight: number; fromDepth: number }[];
+    /**
+     * A chest the first time a Run reaches each `depth` (tiles down),
+     * shallowest first. It weighs nothing and opens on `pools` when the
+     * player walks out; dying loses it, but it's there again next Run. Once
+     * each per player. Default none.
+     */
+    depthChests?: { depth: number; pools: ChestPool[] }[];
+};
+
+/**
+ * A hand-drawn pocket stamped into a cave's noise: a flooded chamber, an ore
+ * pocket, a cave's entrance. Caves list which they use.
+ */
+export type SetPiece = {
+    /** Must match the file name. */
+    id: string;
+    /** For you; the app doesn't show it yet. */
+    name: string;
+    /**
+     * The drawing, a character per tile, every line the same width.
+     * Indentation is ignored. `?` keeps the noise's tile, `@` is where the
+     * player starts (entrances only); the rest are tiles (`SET_PIECE_LEGEND`
+     * in content/mining.ts, listed in data/set-pieces/README.md).
+     */
+    map: string;
+    /** Whether a cave may flip it left to right. Default true. */
+    mirror?: boolean;
+};
+
+export type MiningConfig = {
+    /** Every tile material: how it reads, what breaks it, how it moves. */
+    tiles: Record<
+        TileMaterial,
+        {
+            name: string;
+            /** Blocks movement and light. */
+            solid: boolean;
+            /** Solid, and bare hands (`clear`) break it: rubble, sand. Other breakable tiles need a tool, any tier; ore also its deposit's `tier`. Default false. */
+            loose?: boolean;
+            /** Solid, and nothing ever breaks it. Default false. */
+            unbreakable?: boolean;
+            /** How it moves in the physics tick after each card play. */
+            physics: TilePhysics;
+        }
+    >;
+    /** Every excavation method: how it reads, and the toughest ore it breaks (0: loose tiles only). For `pick`, the pickaxe's tier breaks, and `breaks` is the highest tier a pickaxe may have. */
+    capabilities: Record<ExcavationCapability, { name: string; description: string; breaks: number; /** Leaves ore and formations in the footprint whole. Default false. */ spares?: boolean }>;
+    /** Every exposure kind: how it reads. */
+    exposure: Record<ExposureKind, { name: string; description: string }>;
+    /**
+     * How caves are generated. Noise `scale`s are in tiles: bigger is
+     * smoother, with larger features. `share`s are 0–1.
+     */
+    generation: {
+        /** Tiles per chunk side. Set pieces must fit in one. */
+        chunkSize: number;
+        /**
+         * Open caverns: the share of tiles they cover. None within
+         * `clearRadius` tiles of the entrance; past it they fade in over
+         * `fadeTiles` to their full share.
+         */
+        caverns: { scale: number; share: number; clearRadius: number; fadeTiles: number };
+        /** Winding tunnels between them: the share of tiles they cover. */
+        tunnels: { scale: number; share: number };
+        /** How big the patches of ore, loose rock and puddles are. */
+        patches: { ore: number; loose: number; water: number };
+        /** Chance each chunk holds one of its cave's set pieces. */
+        setPieceChance: number;
+    };
+    /** How a cave Run moves. */
+    run: {
+        /** Lamp light a Run starts with; packed Lamp Oil tops it up mid-Run. PLACEHOLDER: lamps as gear may change it later. */
+        startLight: number;
+        /**
+         * `move`: light per tile moved, any way: across, up, down, on a rope
+         * or ladder, or swimming (the user's call: one price). `build`: light
+         * for a Build (a rope, ladder, rail, lift, platform or torch).
+         */
+        light: { move: number; build: number };
+        /** Rides are free and instant, end to end of a line; `maxTiles` is the longest one line can be. */
+        ride: { maxTiles: number };
+        /** A fall of more than `safeTiles` costs `damagePerTile` HP for each tile past it. Landing in water costs nothing. */
+        fall: { safeTiles: number; damagePerTile: number };
+        /** The most tiles one move's pathfinding looks at; farther taps are refused. */
+        pathSearchTiles: number;
+        /** Tiles around the player sent with the Run, across and down: those the player knows. Odd, so the player is in the middle. */
+        view: { width: number; height: number };
+        /**
+         * The lamp lights open space joined to the player within `radius`
+         * tiles, and the rock facing it; what's lit becomes known for good.
+         * Ore inside rock within the radius shows only as a glint.
+         */
+        lamp: { radius: number };
+        /** A torch lights like the lamp, `radius` tiles round it, from where it's set; walking its light with the lamp out costs no HP. */
+        torch: { radius: number };
+        /**
+         * The physics tick after each card play. Only tiles next to a change
+         * are looked at, and only within `reach` tiles of the player (across
+         * or down); the rest stay as they are until something near them
+         * moves. At most `maxUnsettled` are carried to the next tick. A
+         * falling tile that lands on the player costs `hit` HP.
+         */
+        walkUp: { tiles: number };
+        physics: { reach: number; maxUnsettled: number; hit: number };
+        /**
+         * Exposure, ticked after each card play: the band's `exposure`, plus
+         * `inGas` while standing in gas, up to `max`. A play that gains none
+         * takes `recover` off. Every play at `max` costs `hpAtMax` HP.
+         */
+        exposure: { max: number; recover: number; inGas: number; hpAtMax: number };
+        /** Out of light, each tile moved (over known tiles only) costs `hpPerTile` HP. */
+        dark: { hpPerTile: number };
+        /**
+         * What the player can carry out: the haul's weight (each item's
+         * `weight`, default 1) up to `capacity`, plus the Pack Capacity stat
+         * (gear, talismans, pets). With no room left for an ore's deposit,
+         * digging leaves that ore in the rock.
+         */
+        pack: { capacity: number };
+        /** Hours until a taken deposit refills its tile, unless its band entry says. */
+        regrowHours: number;
+    };
 };
 
 export type WardrobeConfig = {
@@ -1040,6 +1558,35 @@ export type ElectionsConfig = {
     candidates: number;
     /** An election ends at the first Monday 00:00 UTC at least this far away. */
     minHours: number;
+};
+
+/**
+ * The museum (Curation): gear put on display at the Curator. The first time
+ * each kind goes in it's logged for good. Never materials, talismans, pets or
+ * food, and never fish (the fish log is the Angler's).
+ */
+export type CurationConfig = {
+    /** Curation XP for logging a piece of gear, by its rarity. */
+    xp: Record<Rarity, number>;
+    /**
+     * Reaching `logged` pieces gives a chest selection, rolled like an
+     * enemy's (`offers`; at least one at chance 1). Lowest first.
+     */
+    milestones: { logged: number; offers: ChestOffer[] }[];
+};
+
+/**
+ * The daily rift: once a UTC day, after walking `walkMetres`, a player can
+ * open a temporary skill spot of their choice where they stand. It's for
+ * players who live nowhere near a kind of place (mining, water).
+ */
+export type RiftConfig = {
+    /** Walking that unlocks the day's rift, in metres, counted like spawns' walking. */
+    walkMetres: number;
+    /** How long an opened rift spot lasts. A Run started there may finish after it closes. */
+    openHours: number;
+    /** The rift opens only this close to where the server last saw the player, so it can't be dropped across town. */
+    nearMetres: number;
 };
 
 export type EconomyConfig = {

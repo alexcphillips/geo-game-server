@@ -6,5 +6,5 @@ export default {
     rarity: "rare",
     icon: "skull-ring",
     description: "The skull grins wider after a hunt.",
-    effectText: ["Slayer XP +6%"],
+    modifiers: [{ stat: "slayerXp", kind: "percent", value: 0.06 }],
 } satisfies Talisman;

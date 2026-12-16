@@ -5,7 +5,7 @@ import { auth } from "../../http/auth";
 import * as petsController from "./pets.controller";
 import * as playerController from "./player.controller";
 
-/** The signed-in player's own state: inventory, equipment, talisman bag, hands, lunchbox, bait, camp, bank and pets. */
+/** The signed-in player's own state: inventory, equipment, talisman bag, hands, lunchbox, bait, supplies, camp, bank and pets. */
 export const playerRoutes = new Hono<AppEnv>();
 
 const me = GEO_API_PATHS.me;
@@ -21,8 +21,11 @@ playerRoutes.delete(me.savedHand, auth, playerController.deleteSavedHand);
 playerRoutes.put(me.lunchboxSlot, auth, playerController.packLunchbox);
 playerRoutes.delete(me.lunchboxSlot, auth, playerController.unpackLunchbox);
 playerRoutes.post(me.eatLunchbox, auth, playerController.eatLunchbox);
+playerRoutes.post(me.meal, auth, playerController.eatMeal);
 playerRoutes.put(me.baitSlot, auth, playerController.packBait);
 playerRoutes.delete(me.baitSlot, auth, playerController.unpackBait);
+playerRoutes.put(me.supplySlot, auth, playerController.packSupplies);
+playerRoutes.delete(me.supplySlot, auth, playerController.unpackSupplies);
 playerRoutes.put(me.camp, auth, playerController.setCamp);
 playerRoutes.delete(me.camp, auth, playerController.clearCamp);
 playerRoutes.post(me.bankDeposit, auth, playerController.bankDeposit);

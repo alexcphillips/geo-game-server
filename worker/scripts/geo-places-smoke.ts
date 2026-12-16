@@ -34,7 +34,7 @@ async function main() {
             description: " a pond for testing ",
             latitude: here.latitude + 0.0002,
             longitude: here.longitude,
-            settings: { fishing: { tier: "open" } },
+            settings: { fishing: { water: "lake" } },
         };
         assert.equal((await call("POST", GEO_API_PATHS.admin.places, player.accessToken, request)).status, 403);
         assert.equal((await call("GET", GEO_API_PATHS.admin.places, player.accessToken)).status, 403);
@@ -46,7 +46,7 @@ async function main() {
         assert.equal(await bad({ ...request, name: "x".repeat(61) }), 400);
         assert.equal(await bad({ ...request, description: "x".repeat(281) }), 400);
         assert.equal(await bad({ ...request, latitude: 91 }), 400);
-        assert.equal(await bad({ ...request, settings: { fishing: { tier: "abyss" } } }), 400);
+        assert.equal(await bad({ ...request, settings: { fishing: { water: "abyss" } } }), 400);
         assert.equal(await bad({ ...request, settings: { fishing: { water: "lava" } } }), 400);
         step("bad kinds, names, descriptions, points and settings are refused");
 
@@ -71,8 +71,8 @@ async function main() {
         assert.equal(cleared.status, 200);
         assert.equal(cleared.body.name, "");
         step("a place needs no name");
-        assert.deepEqual(created.body.settings, { fishing: { tier: "open" } });
-        step("an admin makes a fishing place with its tier");
+        assert.deepEqual(created.body.settings, { fishing: { water: "lake" } });
+        step("an admin makes a fishing place with its water");
 
         const seen = await call<GeoPlacesResponse>("GET", near(here), player.accessToken);
         assert.equal(seen.status, 200);
@@ -80,7 +80,7 @@ async function main() {
         assert.ok(mine, "the player sees it nearby");
         assert.equal(mine.kind, "fishing");
         assert.ok(!("active" in mine), "players get no admin fields");
-        assert.deepEqual(mine.settings, { fishing: { tier: "open" } }, "players get the tier");
+        assert.deepEqual(mine.settings, { fishing: { water: "lake" } }, "players get the water");
         const far = await call<GeoPlacesResponse>("GET", near({ latitude: here.latitude + 0.05, longitude: here.longitude }), player.accessToken);
         assert.ok(!far.body.places.some((place) => place.id === created.body.id), "5 km away it isn't listed");
         assert.equal((await call("GET", GEO_API_PATHS.places, player.accessToken)).status, 400);
@@ -88,9 +88,9 @@ async function main() {
 
         const path = GEO_API_PATHS.admin.place.replace(":placeId", created.body.id);
         assert.equal((await call("PATCH", path, player.accessToken, { name: "Mine now" })).status, 403);
-        const retiered = await call<GeoAdminPlace>("PATCH", path, admin.accessToken, { settings: { fishing: { tier: "puddle", water: "river" } } });
-        assert.deepEqual(retiered.body.settings, { fishing: { tier: "puddle", water: "river" } });
-        step("an admin changes its tier and water");
+        const rewatered = await call<GeoAdminPlace>("PATCH", path, admin.accessToken, { settings: { fishing: { water: "river" } } });
+        assert.deepEqual(rewatered.body.settings, { fishing: { water: "river" } });
+        step("an admin changes its water");
 
         const edited = await call<GeoAdminPlace>("PATCH", path, admin.accessToken, { name: "Smoke Lake", kind: "landmark" });
         assert.equal(edited.status, 200);

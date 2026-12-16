@@ -10,5 +10,9 @@ export default {
     strength: 1,
     distance: 6,
     moves: { run: 2, thrash: 1, dive: 4, rest: 3, jump: 0 },
+    traits: ["bulldog"],
+    times: ["day"],
+    weather: ["clear", "heatwave"],
+    baits: ["grub-bait"],
     xp: 25,
 } satisfies Fish;

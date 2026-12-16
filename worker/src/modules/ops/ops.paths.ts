@@ -14,7 +14,7 @@ export const GEO_OPS_PATHS = {
     // The rest, dev tools only too: what a smoke suite needs beyond the API.
     /** POST { playerId, amount, reason?, reference? }: coins through the ledger (addCoins). */
     coins: "/geo/ops/coins",
-    /** POST { playerId, skill, amount }: skill XP, and the active pet's share (addSkillXp). */
+    /** POST { playerId, skill, amount }: skill XP, and the active pet's share (grantSkillXp: no XP bonuses). */
     xp: "/geo/ops/xp",
     /** POST { playerId, events }: quest progress, as a won fight records it (recordQuestEvents). */
     questEvents: "/geo/ops/quest-events",

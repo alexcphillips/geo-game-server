@@ -1,4 +1,4 @@
-import type { GeoQuestsResponse, GeoQuestView } from "@geo/shared";
+import { GEO_SLAYER_QUEST_ID, type GeoQuestsResponse, type GeoQuestView } from "@geo/shared";
 import { CONTENT, type QuestDef } from "../../../../game/src/content";
 import { AppError } from "../../../../game/src/http/AppError";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../../../../game/src/modules/quests/geo-quests.rules";
 import type { Db } from "../../db/db";
 import { addCoins, findSkillLevels, grantItems } from "../player/player.repository";
+import { findSlayerTargets, setSlayerTracked, slayerQuest } from "../slayer/slayer.repository";
 import { CLAIM_QUEST, FIND_QUEST_HISTORY, FIND_QUESTS, INSERT_QUEST, SET_PROGRESS, SET_TRACKED } from "./quests.sql.ts";
 
 /** The quest log. */
@@ -30,13 +31,13 @@ export function findOpenTier(db: Db, playerId: string): number {
     return openTier(findSkillLevels(db, playerId).combat ?? 1, claimedIds(db.all<QuestRow>(FIND_QUESTS, playerId)));
 }
 
-/** Enemies the player's quests still need killed, for spawns to pull toward. */
+/** Enemies the player's quests (Slayer's too) still need killed, for spawns to pull toward. */
 export function findKillTargets(db: Db, playerId: string): string[] {
     const targets = db.all<QuestRow>(FIND_QUESTS, playerId).flatMap((row) => {
         const quest = CONTENT.quests[row.quest_id];
         return row.claimed_at === null && quest ? killTargets(quest, JSON.parse(row.progress) as QuestProgress) : [];
     });
-    return [...new Set(targets)];
+    return [...new Set([...targets, ...findSlayerTargets(db, playerId)])];
 }
 
 /**
@@ -49,7 +50,7 @@ function giveQuests(db: Db, playerId: string): QuestRow[] {
     const claimed = claimedIds(rows);
     const due = questsToGive(new Set(rows.map((row) => row.quest_id)), claimed, openTier(findSkillLevels(db, playerId).combat ?? 1, claimed));
     if (due.length === 0) return rows;
-    let tracking = !rows.some((row) => row.claimed_at === null && row.tracked);
+    let tracking = !rows.some((row) => row.claimed_at === null && row.tracked) && !slayerQuest(db, playerId)?.tracked;
     const now = Date.now();
     for (const quest of due) {
         db.run(INSERT_QUEST, playerId, quest.id, tracking ? 1 : 0, now);
@@ -105,7 +106,7 @@ function toQuestView(quest: QuestDef, row: QuestRow, progress: QuestProgress): G
     };
 }
 
-/** Gives any quests due, then lists those held (quests gone from the content are left out). In a transaction. */
+/** Gives any quests due, then lists those held (quests gone from the content are left out), and any Slayer quest. In a transaction. */
 export function listQuests(db: Db, playerId: string): GeoQuestsResponse {
     const rows = giveQuests(db, playerId);
     const progressOf = progressReader(db, playerId);
@@ -113,6 +114,8 @@ export function listQuests(db: Db, playerId: string): GeoQuestsResponse {
         const quest = CONTENT.quests[row.quest_id];
         return row.claimed_at === null && quest ? [toQuestView(quest, row, progressOf(quest, row))] : [];
     });
+    const slayer = slayerQuest(db, playerId);
+    if (slayer) quests.push(slayer);
     return { quests, combatTier: combatTierView(findSkillLevels(db, playerId).combat ?? 1, claimedIds(rows)) };
 }
 
@@ -124,8 +127,11 @@ function findHeld(db: Db, playerId: string, questId: string): { quest: QuestDef;
 }
 
 export function trackQuest(db: Db, playerId: string, questId: string) {
-    findHeld(db, playerId, questId);
+    const isSlayer = questId === GEO_SLAYER_QUEST_ID;
+    if (isSlayer && !slayerQuest(db, playerId)) throw AppError.notFound("You don't have that quest");
+    if (!isSlayer) findHeld(db, playerId, questId);
     db.run(SET_TRACKED, playerId, questId);
+    setSlayerTracked(db, playerId, isSlayer);
 }
 
 /** Turns in a ready quest and pays its reward. A Trial's tier opens from here on (openTier reads it as claimed). */

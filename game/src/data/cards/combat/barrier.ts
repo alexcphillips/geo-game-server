@@ -9,6 +9,7 @@ export default {
     stats: [{ label: "Barrier", value: "10" }],
     skill: "combat",
     maxCharges: 25,
+    cooldown: 2,
     targets: "self",
     actions: [{ type: "barrier", to: "self", amount: 10 }],
 } satisfies Card;

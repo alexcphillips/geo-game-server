@@ -3,12 +3,16 @@ import {
     GEO_VENDOR_MAX_QUANTITY,
     type GeoPetUpgradeRequest,
     type GeoVendorBuyRequest,
+    type GeoVendorFilletRequest,
     type GeoVendorReforgeRequest,
     type GeoVendorSellRequest,
+    type GeoMuseumDonateRequest,
+    type GeoMuseumTakeBackRequest,
     type GeoVendorsResponse,
 } from "@geo/shared";
 import { CONTENT, npcBuys, reforgesFor, sellValueOf, type VendorDef } from "../../../../game/src/content";
 import { randomInt } from "../../../../game/src/engine/rng";
+import { qualityFish, rollFillet } from "../../../../game/src/fishing/fillet";
 import { AppError } from "../../../../game/src/http/AppError";
 import { wholeNumber } from "../../../../game/src/lib/validate";
 import { priceNow, reforgeCostNow, toVendorView } from "../../../../game/src/modules/vendors/geo-vendors.rules";
@@ -16,8 +20,10 @@ import { NEW_PET, petOf, petState, type PetCopy } from "../../../../game/src/pet
 import type { AppEnv } from "../../app";
 import { jsonBody } from "../../http/body";
 import { globalModifiers } from "../mayor/mayor.repository";
+import * as museumRepository from "../museum/museum.repository";
 import { changeMe } from "../player/player.controller";
 import * as playerRepository from "../player/player.repository";
+import type { Db } from "../../db/db";
 
 /**
  * NPC vendors; the prices are game/src/modules/vendors/geo-vendors.rules.ts.
@@ -150,5 +156,49 @@ export function collectPetUpgrade(c: Ctx) {
             pet: JSON.parse(waiting.pet) as PetCopy,
             obtainedAt: waiting.obtained_at,
         });
+    });
+}
+
+/** An owned quality fish, for a vendor that takes them. */
+function ownedQualityFish(db: Db, playerId: string, inventoryId: string) {
+    const owned = playerRepository.findInventoryRow(db, playerId, inventoryId);
+    if (!owned) throw AppError.notFound("You don't own that item");
+    const fish = qualityFish(owned.item_id);
+    if (!fish) throw AppError.badRequest("Only quality fish, Bronze or better");
+    return { ...fish, itemId: owned.item_id };
+}
+
+/** Puts a piece of gear on display in the museum (the Curator). */
+export async function museumDonate(c: Ctx) {
+    const vendor = findVendor(c);
+    const { inventoryId } = (await jsonBody(c)) as Partial<GeoMuseumDonateRequest>;
+    if (!vendor.museum) throw AppError.badRequest(`The ${vendor.name} doesn't keep a museum`);
+    if (typeof inventoryId !== "string" || !inventoryId) throw AppError.badRequest("Missing inventoryId");
+    const { world } = c.var;
+    return changeMe(c, (_db, playerId) => museumRepository.donate(world, playerId, inventoryId));
+}
+
+/** Takes a displayed piece back from the museum; it stays logged. */
+export async function museumTakeBack(c: Ctx) {
+    const vendor = findVendor(c);
+    const { itemId } = (await jsonBody(c)) as Partial<GeoMuseumTakeBackRequest>;
+    if (!vendor.museum) throw AppError.badRequest(`The ${vendor.name} doesn't keep a museum`);
+    if (typeof itemId !== "string" || !itemId) throw AppError.badRequest("Missing itemId");
+    return changeMe(c, (db, playerId) => museumRepository.takeBack(db, playerId, itemId));
+}
+
+/** Cuts quality fish into regular ones, a rolled number each. The first of each fish and tier fills its fish log entry. */
+export async function fillet(c: Ctx) {
+    const vendor = findVendor(c);
+    const { inventoryId, quantity } = (await jsonBody(c)) as Partial<GeoVendorFilletRequest>;
+    if (!vendor.fish) throw AppError.badRequest(`The ${vendor.name} doesn't fillet fish`);
+    if (typeof inventoryId !== "string" || !inventoryId) throw AppError.badRequest("Missing inventoryId");
+    const units = readQuantity(quantity);
+
+    return changeMe(c, (db, playerId) => {
+        const { tier, regularItemId, itemId } = ownedQualityFish(db, playerId, inventoryId);
+        playerRepository.takeFromInventory(db, playerId, inventoryId, units);
+        playerRepository.fillFishLog(db, playerId, itemId);
+        playerRepository.grantItems(db, playerId, [{ itemId: regularItemId, quantity: rollFillet(tier, units, randomInt) }]);
     });
 }

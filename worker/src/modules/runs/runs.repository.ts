@@ -35,6 +35,7 @@ import {
     MAGIC_FIND_STAT,
     type BattleState,
     type CardInstance,
+    type Combatant,
     type LogEntry,
     type LunchboxSlot,
     type StatModifier,
@@ -49,11 +50,14 @@ import type { Db } from "../../db/db";
 import * as chestsRepository from "../chests/chests.repository";
 import * as dungeonFights from "../dungeon-runs/dungeon-runs.fights";
 import { endOpenFishing } from "../fishing/fishing.repository";
+import { endOpenForaging } from "../foraging/foraging.repository";
+import { assertNotInCave, endOpenMining } from "../mining/mining.repository";
 import { schedule } from "../jobs/jobs.repository";
 import { globalModifiers } from "../mayor/mayor.repository";
 import * as playerRepository from "../player/player.repository";
 import { recordQuestEvents } from "../quests/quests.repository";
 import { autoSwap } from "../wardrobe/wardrobe.repository";
+import { endSlayer, isSlayerBoss, recordSlayerWin } from "../slayer/slayer.repository";
 import * as worldRepository from "../world/world.repository";
 import {
     ABANDON_STALE_RUN,
@@ -83,7 +87,7 @@ const LOOT_SEED_SALT = 0x9e3779b9;
 /** PLACEHOLDER: a Run untouched this long counts as fled (the app was closed mid-fight). */
 export const ABANDON_AFTER_MS = 30 * 60_000;
 
-/** A `runs` row read: JSON parsed, 0/1 as booleans. Fishing rows come through too; check `kind`. */
+/** A `runs` row read: JSON parsed, 0/1 as booleans. Fishing and foraging rows come through too; check `kind`. */
 export function parseRun(record: RunRecord): RunRow {
     return {
         ...record,
@@ -100,10 +104,29 @@ export function endStaleRun(db: Db, playerId: string, now = Date.now()) {
     db.run(ABANDON_STALE_RUN, now, playerId, now - ABANDON_AFTER_MS);
 }
 
-/** The Run in progress (combat or fishing), once one left too long has been ended. */
-export function findLiveRun(db: Db, playerId: string): RunRecord | undefined {
-    endStaleRun(db, playerId);
-    return db.one<RunRecord>(FIND_ACTIVE_RUN, playerId);
+/**
+ * The Run in progress (combat, fishing, foraging or mining), once one left
+ * too long has been ended. A stale foraging Run ends as a walk-away, its haul
+ * given; a stale mining Run as a death, its haul lost.
+ */
+export function findLiveRun(db: Db, playerId: string, now = Date.now()): RunRecord | undefined {
+    endStaleRun(db, playerId, now);
+    const row = db.one<RunRecord>(FIND_ACTIVE_RUN, playerId);
+    if ((row?.kind === "foraging" || row?.kind === "mining") && row.updated_at < now - ABANDON_AFTER_MS) {
+        if (row.kind === "foraging") endOpenForaging(db, row, now);
+        else endOpenMining(db, row, now);
+        return undefined;
+    }
+    return row;
+}
+
+/** Ends an open fishing or foraging Run, walking off to do something else (a fight). Refuses a cave Run, which has to be walked out of, and a combat Run with `message`. */
+export function leaveGatheringRun(db: Db, row: RunRecord | undefined, message: string) {
+    if (!row) return;
+    assertNotInCave(row);
+    if (row.kind === "fishing") endOpenFishing(db, row);
+    else if (row.kind === "foraging") endOpenForaging(db, row);
+    else throw AppError.badRequest(message);
 }
 
 /**
@@ -120,7 +143,7 @@ export function assertNotInRun(db: Db, playerId: string, message: string) {
     if (findLiveRun(db, playerId)) throw AppError.badRequest(message);
 }
 
-/** The combat Run in progress, if any: for picking a fight back up after a restart. A fishing Run resumes from its own screen. */
+/** The combat Run in progress, if any: for picking a fight back up after a restart. Fishing and foraging Runs resume from their own screens. */
 export function findActiveRun(db: Db, playerId: string): GeoRunResponse | null {
     const row = findLiveRun(db, playerId);
     return row && row.kind === "combat" ? { run: toRunView(parseRun(row)), log: [] } : null;
@@ -173,7 +196,7 @@ function loadLoadout(db: Db, playerId: string) {
 }
 
 /** The player as the engine builds them from their loadout, without a hand check. */
-function combatantFor(db: Db, playerId: string, loadout: ReturnType<typeof loadLoadout>, combatantId?: string): CombatantSetup {
+function combatantFor(db: Db, playerId: string, loadout: ReturnType<typeof loadLoadout> & { meal?: string }, combatantId?: string): CombatantSetup {
     const player = playerRepository.findPlayer(db, playerId);
     if (!player) throw AppError.notFound("Player not found");
     const combatLevel = playerRepository.findSkillLevels(db, playerId).combat ?? 1;
@@ -232,6 +255,8 @@ export type RunTarget = {
     enemyId: string;
     spawnId: string | null;
     enemyModifiers?: StatModifier[];
+    /** The enemy is a dungeon's or Slayer boss (`BOSS_EFFECTS`). */
+    isBoss?: boolean;
     keepsHealth?: boolean;
     dungeonId?: string;
     dungeonRunId?: string;
@@ -247,7 +272,7 @@ export function startCombatRun(world: World, playerId: string, target: RunTarget
         throw AppError.badRequest("That enemy has moved on");
     }
     dungeonFights.assertNotInDungeon(world.db, playerId);
-    return openCombatRun(world, playerId, target);
+    return openCombatRun(world, playerId, { ...target, isBoss: target.isBoss || isSlayerBoss(world.db, playerId, target.spawnId) });
 }
 
 /** The player's side of this row's fight: the solo "player", or theirs in a shared one. */
@@ -262,16 +287,17 @@ const combatantOf = (row: RunRow) => row.combatant_id ?? PLAYER_COMBATANT_ID;
 function preparePlayer(world: World, playerId: string, target: RunTarget, combatantId: string, startHealth?: number): CombatantSetup {
     const { db } = world;
     const active = findLiveRun(db, playerId);
-    // Walking off from a fishing spot to fight leaves the spot.
-    if (active?.kind === "fishing") endOpenFishing(db, active);
-    else if (active) throw AppError.badRequest("You're already in a Run. Finish or flee it first.");
+    // Walking off from a fishing spot or a tree to fight leaves it.
+    leaveGatheringRun(db, active, "You're already in a Run. Finish or flee it first.");
     // Before the gear is read: auto-swap puts on the combat loadout (a sea
     // creature hooked mid-cast included).
     autoSwap(db, playerId, { activity: "combat", enemyId: target.enemyId, dungeonId: target.dungeonId ?? null });
 
     const loadout = loadLoadout(db, playerId);
     if (loadout.hand.length === 0) throw AppError.badRequest("Your combat hand is empty");
-    const you = combatantFor(db, playerId, loadout, combatantId);
+    // Only a combat meal counts, and is spent, in a fight.
+    const meal = playerRepository.findMealFor(db, playerId, "combat");
+    const you = combatantFor(db, playerId, { ...loadout, meal: meal?.itemId }, combatantId);
     // Carried from the last fight, unless this one is fought at full.
     if (!target.keepsHealth) you.health = playerRepository.findHealth(db, playerId).current;
     else if (startHealth !== undefined) you.health = startHealth;
@@ -279,11 +305,12 @@ function preparePlayer(world: World, playerId: string, target: RunTarget, combat
     if (!loadout.hand.some((card) => canWield(CONTENT.cards[card.cardId]!, you.weaponTags, you.offHandTags))) {
         throw AppError.badRequest("None of the cards in your hand can be used with your gear");
     }
+    if (meal) playerRepository.spendMealFight(db, playerId);
     return you;
 }
 
 const enemySetups = (target: RunTarget): CombatantSetup[] =>
-    [target.enemyId].map((id, index) => ({ ...enemyCombatant(id, index, CONTENT), modifiers: target.enemyModifiers ?? [] }));
+    [target.enemyId].map((id, index) => ({ ...enemyCombatant(id, index, CONTENT, target.isBoss), modifiers: target.enemyModifiers ?? [] }));
 
 function insertRun(db: Db, playerId: string, state: BattleState, target: RunTarget, shared?: { battleId: string; combatantId: string }): RunRow {
     const record = db.one<RunRecord>(
@@ -478,7 +505,7 @@ function settle(
         playerRepository.setHealth(db, playerId, status === "defeat" ? defeatHealth(max) : you.health, max);
     }
 
-    if (status === "victory" && !rewards) rewards = winRewards(world, row, after, you ? statOf(you, MAGIC_FIND_STAT, CONTENT) : 0);
+    if (status === "victory" && !rewards) rewards = winRewards(world, row, after, you);
 
     // Defeat costs every coin carried, except in a dungeon (a fail there
     // only costs the chests). Fleeing costs nothing but the loot.
@@ -486,6 +513,8 @@ function settle(
     if (status === "defeat" && coinsLost === null && row.keeps_health) coinsLost = 0;
     if (status === "defeat" && coinsLost === null) {
         coinsLost = playerRepository.loseAllCoins(db, playerId, "run-defeat", row.id);
+        // Losing to the Slayer boss loses the quest.
+        if (isSlayerBoss(db, playerId, row.spawn_id)) endSlayer(db, playerId);
         // Some enemies leave once they've won; marking the spawn claimed takes
         // it off the map the same way a beaten one goes.
         const leaves = row.enemy_ids.some((id) => CONTENT.enemies[id]?.leavesAfterWinning);
@@ -505,8 +534,9 @@ function settle(
 }
 
 /** A won fight's loot, coins, XP, chests and quest progress, handed over now. */
-function winRewards(world: World, row: RunRow, after: BattleState, magicFind: number): GeoRewards {
+function winRewards(world: World, row: RunRow, after: BattleState, you: Combatant | undefined): GeoRewards {
     const { db } = world;
+    const magicFind = you ? statOf(you, MAGIC_FIND_STAT, CONTENT) : 0;
     const playerId = row.player_id;
     // A shared fight's players each roll their own drops.
     const ownSalt = row.battle_id ? parseInt(row.id.slice(0, 8), 16) : 0;
@@ -520,18 +550,21 @@ function winRewards(world: World, row: RunRow, after: BattleState, magicFind: nu
         else items.push(...rollLoot(enemyId, lootRng, CONTENT, magicFind));
     }
     const rolled = row.enemy_ids.reduce((sum, id) => sum + rollCoins(id, lootRng, CONTENT), 0);
-    // Global effects (e.g. Malphas's Grave Robber) scale coin drops.
-    const coins = Math.round(applyModifiers(rolled, globalModifiers(db), "coinDrops"));
-    const xp = row.enemy_ids.reduce((sum, id) => sum + (CONTENT.enemies[id]?.xp ?? 0), 0);
+    // Global effects (e.g. Malphas's Grave Robber) and the player's own gear scale
+    // coin drops: a combatant's modifiers already hold both.
+    const coins = Math.round(applyModifiers(rolled, you?.modifiers ?? globalModifiers(db), "coinDrops"));
+    const baseXp = row.enemy_ids.reduce((sum, id) => sum + (CONTENT.enemies[id]?.xp ?? 0), 0);
 
     playerRepository.grantItems(db, playerId, items);
     playerRepository.addCoins(db, playerId, coins, "run-loot", row.id);
-    playerRepository.addSkillXp(db, playerId, "combat", xp);
+    const xp = playerRepository.addSkillXp(db, playerId, "combat", baseXp);
     if (row.spawn_id) worldRepository.claimSpawn(db, playerId, row.spawn_id, Date.now());
     recordQuestEvents(db, playerId, [
         ...row.enemy_ids.map((enemyId) => ({ type: "kill" as const, enemyId })),
         ...(row.dungeon_id ? [{ type: "dungeon" as const, dungeonId: row.dungeon_id }] : []),
     ]);
+
+    const slayer = recordSlayerWin(db, playerId, row.enemy_ids, row.spawn_id);
 
     let chestReward: GeoRewards["chests"] = null;
     if (chests.length > 0) {
@@ -539,7 +572,13 @@ function winRewards(world: World, row: RunRow, after: BattleState, magicFind: nu
         const selection = chestsRepository.createSelection(world, playerId, source, row.id, chests);
         chestReward = { selectionId: selection.id, chests: chestsRepository.toSelectionView(selection).chests };
     }
-    return { items, coins, xp: [{ skill: "combat", amount: xp }], chests: chestReward };
+    return {
+        items,
+        coins,
+        xp: [{ skill: "combat", amount: xp }, ...(slayer.xp > 0 ? [{ skill: "slayer", amount: slayer.xp }] : [])],
+        ...(slayer.summoned && { slayerBoss: slayer.summoned }),
+        chests: chestReward,
+    };
 }
 
 // ---------------------------------------------------------------------------

@@ -19,6 +19,12 @@ geo-game's backend. The app is `../geo-game`. Start with `game/src/README.md` (t
 - Missing art never blocks content. Build an enemy in full with its `sprite` id before the png exists: until geo-game has the image it just doesn't spawn on the map (`hasArt` in `game/src/world/spawns.ts`), and it starts spawning once the user adds it and the sprite list regenerates.
 - `game/src/world/app-sprites.generated.ts` is written by geo-game's sprite generator (runs on its `npm start`, or `npm run assets`); don't edit it.
 
+## Docs
+
+- Docs state how things are now: purpose, rules and the reason for a rule. No history ("used to", "was removed", "Update:" notes), no "placeholder until…" notes, no plans, and no mention of removed content.
+- When a change makes a doc line false, fix or delete that line in the same change.
+- Keep docs short, under `##`/`###` headers named for the topic, so a search finds the section. Content values (stats, prices) live in the data, not the docs.
+
 ## Shell
 
 - zsh: quote globs, e.g. `grep -rn x --include='*.ts' game/src`.

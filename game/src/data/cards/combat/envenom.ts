@@ -5,6 +5,7 @@ export default {
     id: "envenom",
     name: "Envenom",
     rarity: "rare",
+    sellValue: 24,
     icon: "poison-bottle",
     description:
         "Spider venom, worked into the edge. Every cut leaves some behind.",

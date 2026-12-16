@@ -1,4 +1,4 @@
-import { GEO_CHEST_TIERS, GEO_FARM_SIZE, GEO_MAX_SKILL_LEVEL } from "@geo/shared";
+import { GEO_CHEST_TIERS, GEO_FARM_SIZE, GEO_MAX_SKILL_LEVEL, GEO_SUPPLY_STACK_SIZE, GEO_SUPPLY_START_SLOTS } from "@geo/shared";
 import type { Action, Condition, EffectDef } from "../engine/engine.types";
 import { layoutProblems, type DungeonRoomRef } from "../dungeons/dungeon-map";
 import { buildContent } from "./build";
@@ -8,6 +8,7 @@ import { DATA_FILES } from "./data.generated";
 import type { GameData } from "./data.schema";
 import { FARMING_CARD_IDS, isFarmingCardId } from "./farming";
 import { FISHING_CARD_IDS, isFishingCardId } from "./fishing";
+import { SET_PIECE_LEGEND } from "./mining";
 
 export type GameConfig = GameData["config"];
 
@@ -96,6 +97,8 @@ export function checkContent(content: GameContent, config: GameConfig): string[]
     for (const id of FISHING_CARD_IDS) {
         if (!content.cards[id]) problems.push(`Fishing card "${id}" has rules in fishing/fishing-run.ts but no file in data/cards`);
     }
+    checkForaging(content, config, problems);
+    checkMining(content, config, problems);
     for (const card of Object.values(content.cards)) {
         if (card.skill === "farming" && !isFarmingCardId(card.id)) {
             problems.push(`Farming card "${card.id}" has no rules in farming/farm.ts (known: ${FARMING_CARD_IDS.join(", ")})`);
@@ -183,6 +186,11 @@ export function checkContent(content: GameContent, config: GameConfig): string[]
 
     for (const entry of Object.values(content.items)) {
         if (entry.kind === "equipment" || entry.kind === "talisman") needStatuses(`Item "${entry.id}"`, [], entry.effects);
+        if (entry.kind === "consumable") {
+            for (const { skill, level } of entry.skills ?? []) {
+                if (level > GEO_MAX_SKILL_LEVEL) problems.push(`Item "${entry.id}" needs ${skill} ${level}, past the max of ${GEO_MAX_SKILL_LEVEL}`);
+            }
+        }
         if (entry.kind === "equipment") {
             for (const cardId of entry.unlocksCards ?? []) {
                 if (!content.cards[cardId]) problems.push(`Item "${entry.id}" unlocks unknown card "${cardId}"`);
@@ -227,6 +235,9 @@ export function checkContent(content: GameContent, config: GameConfig): string[]
         for (const { itemId } of price?.items ?? []) needItem("config/pets.ts upgrades", itemId);
     }
 
+    for (const entry of Object.values(content.items)) {
+        if (entry.kind === "consumable" && entry.meal) needStatuses(`Meal "${entry.id}"`, [], entry.meal.effects);
+    }
     for (const food of Object.values(content.foods)) needStatuses(`Food "${food.id}"`, food.actions, food.effects);
     for (const status of Object.values(content.statuses)) needStatuses(`Status "${status.id}"`, [], status.effects);
 
@@ -344,6 +355,20 @@ export function checkContent(content: GameContent, config: GameConfig): string[]
             problems.push(`Quest "${quest.id}" unlocks tier ${quest.unlocksTier}, but config/spawns.ts has only ${spawns.tierUnlockLevels.length}`);
         }
     }
+    for (const line of Object.values(content.slayer)) {
+        line.tiers.forEach((tier, index) => {
+            const where = `Slayer "${line.id}" tier ${index + 1}`;
+            for (const enemyId of tier.targets) {
+                if (!content.enemies[enemyId]) problems.push(`${where} hunts unknown enemy "${enemyId}"`);
+            }
+            const boss = content.enemies[tier.boss];
+            if (!boss) problems.push(`${where} has unknown boss "${tier.boss}"`);
+            // The chest is the whole reward, and a boss that won mustn't be fought again.
+            else if (boss.chests?.chance !== 1) problems.push(`${where}: boss "${tier.boss}" must always give chests (chance 1)`);
+            else if (!boss.leavesAfterWinning) problems.push(`${where}: boss "${tier.boss}" needs leavesAfterWinning`);
+            if (tier.level > GEO_MAX_SKILL_LEVEL) problems.push(`${where} needs Slayer ${tier.level}, past the max of ${GEO_MAX_SKILL_LEVEL}`);
+        });
+    }
     const trialTiers = Object.values(content.quests).flatMap((quest) => (quest.unlocksTier === null ? [] : [quest.unlocksTier]));
     if (new Set(trialTiers).size !== trialTiers.length) problems.push("Two quests are the Trial for the same tier");
     // `after` must never loop, or the quests in the loop could never be given.
@@ -384,10 +409,27 @@ export function checkContent(content: GameContent, config: GameConfig): string[]
     if (spawns.maxSpawnMetres > spawns.reachMetres) problems.push("config/spawns.ts: maxSpawnMetres is past reachMetres");
     if (spawns.lifetimeMinutes.min > spawns.lifetimeMinutes.max) problems.push("config/spawns.ts: lifetimeMinutes min is over max");
     if (fishing.tuning.zoneLow >= fishing.tuning.zoneHigh) problems.push("config/fishing.ts: zoneLow must be under zoneHigh");
-    for (const [water, creatures] of Object.entries(fishing.seaCreatures)) {
-        for (const { enemyId } of creatures) {
-            if (!content.enemies[enemyId]) problems.push(`config/fishing.ts: ${water} seaCreatures has unknown enemy "${enemyId}"`);
+    config.curation.milestones.forEach((milestone, i) => {
+        const where = `config/curation.ts milestone ${milestone.logged}`;
+        const previous = config.curation.milestones[i - 1];
+        if (previous && milestone.logged <= previous.logged) problems.push(`${where}: milestones must go up`);
+        if (!milestone.offers.some((offer) => offer.chance === 1)) problems.push(`${where}: needs an offer at chance 1`);
+        for (const offer of milestone.offers) {
+            if (!content.chestTiers[offer.tier]) problems.push(`${where}: unknown chest tier "${offer.tier}"`);
+            if (!offer.pools.some((pool) => pool.rolls.min >= 1)) problems.push(`${where}: a ${offer.tier} chest could be empty`);
+            for (const pool of offer.pools) {
+                for (const entry of pool.entries) if (!content.items[entry.itemId]) problems.push(`${where}: unknown item "${entry.itemId}"`);
+            }
         }
+    });
+    for (const fish of Object.values(content.fish)) {
+        for (const baitId of fish.baits) {
+            const bait = content.items[baitId];
+            if (bait?.kind !== "consumable" || !bait.bait) problems.push(`fish/${fish.id}.ts: baits has "${baitId}", which isn't bait`);
+        }
+    }
+    for (const { enemyId } of fishing.seaCreatures) {
+        if (!content.enemies[enemyId]) problems.push(`config/fishing.ts: seaCreatures has unknown enemy "${enemyId}"`);
     }
 
     const kit = config["starter-kit"];
@@ -404,7 +446,165 @@ export function checkContent(content: GameContent, config: GameConfig): string[]
         const bait = item(itemId);
         if (bait?.kind !== "consumable" || !bait.bait) problems.push(`config/starter-kit.ts bait has "${itemId}", which isn't bait`);
     }
+    if (kit.supplies.length > GEO_SUPPLY_START_SLOTS) problems.push(`config/starter-kit.ts packs ${kit.supplies.length} supplies, past the ${GEO_SUPPLY_START_SLOTS} starting slots`);
+    kit.supplies.forEach(({ itemId, quantity }, slot) => {
+        const supply = item(itemId);
+        if (supply?.kind !== "consumable" || !supply.supply) problems.push(`config/starter-kit.ts supplies has "${itemId}", which isn't a cave supply`);
+        if (quantity > GEO_SUPPLY_STACK_SIZE) problems.push(`config/starter-kit.ts supplies packs ${quantity} "${itemId}", past a stack of ${GEO_SUPPLY_STACK_SIZE}`);
+        if (kit.supplies.findIndex((other) => other.itemId === itemId) !== slot) problems.push(`config/starter-kit.ts supplies packs "${itemId}" twice`);
+    });
     return problems;
+}
+
+/** Foraging cards each have a `forage` block an axe can play; every tree and growth gives a foraging material. */
+function checkForaging(content: GameContent, config: GameConfig, problems: string[]) {
+    const axeTags = new Set(Object.values(content.items).flatMap((entry) => (entry.kind === "equipment" ? (entry.axe?.tags ?? []) : [])));
+    for (const card of Object.values(content.cards)) {
+        const rules = content.foragingCards[card.id];
+        if (card.skill === "foraging" && !rules) problems.push(`Foraging card "${card.id}" needs a forage block`);
+        if (card.skill !== "foraging" && rules) problems.push(`Card "${card.id}" has a forage block but isn't a foraging card`);
+        if (rules?.axeTag && !axeTags.has(rules.axeTag)) problems.push(`Foraging card "${card.id}" needs axe tag "${rules.axeTag}", which no axe has`);
+        if (!rules) continue;
+        if (rules.noise > 0 && rules.family !== "chop") problems.push(`Foraging card "${card.id}": only Chop-family cards make noise`);
+        const aimed = rules.steps.some((step) => ["harvest", "smoke", "honey", "wrap", "rattle"].includes(step.act));
+        if (aimed !== rules.wildlife) problems.push(`Foraging card "${card.id}": harvest, smoke, honey, wrap and rattle steps need wildlife: true, and wildlife needs one of them`);
+    }
+    const needForagingMaterial = (where: string, itemId: string) => {
+        const entry = content.items[itemId];
+        if (!entry) problems.push(`${where} uses unknown item "${itemId}"`);
+        else if (entry.kind !== "material" || entry.skill !== "foraging") problems.push(`${where} uses "${itemId}", which isn't a foraging material`);
+    };
+    const checkLayers = (where: string, layers: { sapwood: number; heartwood: number }) => {
+        if (layers.heartwood >= layers.sapwood) problems.push(`${where}: layers.heartwood must be under layers.sapwood`);
+    };
+    for (const tree of Object.values(content.trees)) {
+        const where = `Tree "${tree.id}"`;
+        for (const itemId of [tree.logs.itemId, tree.bark.itemId, tree.branches.itemId, tree.canopy.itemId, tree.sapwood, tree.heartwood]) {
+            needForagingMaterial(where, itemId);
+        }
+        checkLayers(where, tree.layers);
+    }
+    checkLayers("config/foraging.ts", config.foraging.layers);
+    const { items } = config.foraging;
+    for (const itemId of [items.resin, items.punkWood, items.burl.itemId]) needForagingMaterial("config/foraging.ts items", itemId);
+    for (const itemId of Object.keys(config.foraging.xp)) if (!content.items[itemId]) problems.push(`config/foraging.ts xp gives XP for unknown item "${itemId}"`);
+    for (const [growth, entry] of Object.entries(config.foraging.growths)) if (entry.itemId) needForagingMaterial(`config/foraging.ts growth "${growth}"`, entry.itemId);
+    checkLootPools(content, "config/foraging.ts stash", config.foraging.stash.pools, problems);
+    checkLootPools(content, "config/foraging.ts honied", config.foraging.honied.pools, problems);
+    checkLootPools(content, "config/foraging.ts hollowLoot", config.foraging.hollowLoot, problems);
+    for (const [trait, entry] of Object.entries(config.foraging.traits)) {
+        for (const drop of entry.drops) {
+            if (!content.items[drop.itemId]) problems.push(`config/foraging.ts trait "${trait}" drops unknown item "${drop.itemId}"`);
+        }
+    }
+}
+
+/** Every pool must give something: rolls at least once, from items that exist. */
+function checkLootPools(content: GameContent, where: string, pools: ChestLootPool[], problems: string[]) {
+    if (pools.length > 0 && !pools.some((pool) => pool.rolls.min >= 1)) problems.push(`${where} can come out empty`);
+    for (const pool of pools) {
+        if (!isRange(pool.rolls) || pool.entries.length === 0) problems.push(`${where} has a bad pool`);
+        for (const entry of pool.entries) {
+            if (!content.items[entry.itemId]) problems.push(`${where} has unknown item "${entry.itemId}"`);
+            if (!isRange(entry.quantity)) problems.push(`${where} "${entry.itemId}" quantity min is over max`);
+        }
+    }
+}
+
+/**
+ * Mining cards dig sensibly and their supplies exist; caves deepen in order,
+ * give mining materials (finds too, opening on tables that can't come out
+ * empty) and use set pieces that exist and fit; set pieces are
+ * drawn in the legend; every solid tile can be broken; no pickaxe outdoes
+ * the strongest charge.
+ */
+function checkMining(content: GameContent, config: GameConfig, problems: string[]) {
+    const supplyKinds = new Set(Object.values(content.items).flatMap((entry) => (entry.kind === "consumable" && entry.supply ? [entry.supply.kind] : [])));
+    for (const card of Object.values(content.cards)) {
+        const rules = content.miningCards[card.id];
+        if (!rules) {
+            if (card.skill === "mining") problems.push(`Mining card "${card.id}" needs a mine block`);
+            continue;
+        }
+        const where = `Mining card "${card.id}"`;
+        if (card.skill !== "mining") problems.push(`Card "${card.id}" has a mine block but isn't a mining card`);
+        if (rules.uses === "charge" && rules.dig) problems.push(`${where}: uses a charge, so the charge decides what it breaks; drop dig`);
+        const digs = rules.dig !== null || rules.uses === "charge";
+        if (digs && rules.footprint.shape === "self") problems.push(`${where} digs, so it needs a footprint other than self`);
+        if (!digs && (rules.only || rules.fortune > 0 || rules.leaves !== "air")) problems.push(`${where}: only, fortune and leaves need a dig`);
+        if (rules.only && rules.leaves !== "air") problems.push(`${where}: a collapse leaves ore, so it can't dig only ore`);
+        if (!digs && !rules.uses && !rules.reveal && rules.ease === 0) problems.push(`${where} does nothing: give it a dig, uses, reveal or ease`);
+        if (rules.uses && !supplyKinds.has(rules.uses)) problems.push(`${where} uses a ${rules.uses}, but no supply is one`);
+        if (rules.reveal && rules.footprint.shape === "self") problems.push(`${where} reveals, so it needs a footprint other than self`);
+        if (rules.reveal?.what === "vein" && rules.footprint.shape !== "tile") problems.push(`${where} traces a vein, so it needs a tile footprint`);
+    }
+    for (const cave of Object.values(content.caves)) {
+        const where = `Cave "${cave.id}"`;
+        if (cave.bands[0]?.fromDepth !== 0) problems.push(`${where}: the first band must start at depth 0`);
+        cave.bands.forEach((band, i) => {
+            const previous = cave.bands[i - 1];
+            if (previous && band.fromDepth <= previous.fromDepth) problems.push(`${where} band "${band.name}" must start deeper than "${previous.name}"`);
+            const needMiningMaterial = (itemId: string) => {
+                const entry = content.items[itemId];
+                if (!entry) problems.push(`${where} band "${band.name}" uses unknown item "${itemId}"`);
+                else if (entry.kind !== "material" || entry.skill !== "mining") problems.push(`${where} band "${band.name}" uses "${itemId}", which isn't a mining material`);
+            };
+            for (const deposit of band.deposits) {
+                needMiningMaterial(deposit.itemId);
+                if (deposit.quantity.max < deposit.quantity.min) problems.push(`${where} band "${band.name}" deposit "${deposit.itemId}": quantity max is under min`);
+            }
+            for (const find of band.finds) {
+                needMiningMaterial(find.itemId);
+                if (band.deposits.some((deposit) => deposit.itemId === find.itemId)) problems.push(`${where} band "${band.name}": "${find.itemId}" is both a deposit and a find`);
+                checkLootPools(content, `${where} band "${band.name}" find "${find.itemId}" opens`, find.opens, problems);
+            }
+            if (band.ore + band.loose > 1) problems.push(`${where} band "${band.name}": ore and loose add up to more than all the rock`);
+        });
+        cave.depthChests.forEach((chest, i) => {
+            const previous = cave.depthChests[i - 1];
+            if (previous && chest.depth <= previous.depth) problems.push(`${where}: the depth ${chest.depth} chest must be deeper than the one at ${previous.depth}`);
+            checkLootPools(content, `${where} depth ${chest.depth} chest`, chest.pools, problems);
+        });
+        const entrance = content.setPieces[cave.entrance];
+        if (!entrance) problems.push(`${where}: unknown entrance set piece "${cave.entrance}"`);
+        else if (entrance.start?.y !== 0) problems.push(`${where}: entrance "${cave.entrance}" needs an @ on its top line`);
+        for (const entry of cave.setPieces) {
+            const piece = content.setPieces[entry.id];
+            if (!piece) problems.push(`${where} uses unknown set piece "${entry.id}"`);
+            else if (piece.start) problems.push(`${where} set piece "${entry.id}" has an @, which only an entrance may have`);
+        }
+    }
+    const { chunkSize } = config.mining.generation;
+    for (const piece of Object.values(content.setPieces)) {
+        const where = `Set piece "${piece.id}"`;
+        const ragged = piece.rows.findIndex((row) => row.length !== piece.width);
+        if (ragged >= 0) problems.push(`${where}: line ${ragged + 1} is ${piece.rows[ragged]!.length} wide, not ${piece.width} like the widest`);
+        const unknown = new Set(piece.rows.join("").split("").filter((char) => !(char in SET_PIECE_LEGEND)));
+        if (unknown.size > 0) problems.push(`${where}: ${[...unknown].map((char) => `"${char}"`).join(", ")} not in the legend (data/set-pieces/README.md)`);
+        if (piece.rows.join("").split("@").length > 2) problems.push(`${where} has more than one @`);
+        if (piece.width > chunkSize || piece.height > chunkSize) problems.push(`${where} is ${piece.width}×${piece.height}, bigger than a ${chunkSize}×${chunkSize} chunk`);
+    }
+    const strongest = Math.max(...Object.values(config.mining.capabilities).map((capability) => capability.breaks));
+    for (const [material, tile] of Object.entries(config.mining.tiles)) {
+        const where = `config/mining.ts tile "${material}"`;
+        if (tile.unbreakable && (!tile.solid || tile.loose)) problems.push(`${where}: an unbreakable tile is solid, and not loose`);
+        if (tile.loose && !tile.solid) problems.push(`${where}: only a solid tile can be loose`);
+    }
+    for (const cave of Object.values(content.caves)) {
+        for (const band of cave.bands) {
+            for (const deposit of band.deposits) {
+                if (deposit.tier > strongest) problems.push(`Cave "${cave.id}" band "${band.name}" deposit "${deposit.itemId}": tier ${deposit.tier} is more than any capability breaks (${strongest})`);
+            }
+        }
+    }
+    if (config.mining.tiles.air.solid) problems.push("config/mining.ts tile \"air\" must be open");
+    const pickCap = config.mining.capabilities.pick.breaks;
+    const strongestCharge = Math.max(...Object.entries(config.mining.capabilities).flatMap(([id, capability]) => (id === "pick" ? [] : [capability.breaks])));
+    if (pickCap > strongestCharge) problems.push(`config/mining.ts capability "pick" breaks ${pickCap}: pickaxes can't outdo the strongest charge (${strongestCharge})`);
+    for (const item of Object.values(content.items)) {
+        if (item.kind !== "equipment" || !item.pickaxe) continue;
+        if (item.pickaxe.tier > pickCap) problems.push(`Pickaxe "${item.id}": tier ${item.pickaxe.tier} is over capability "pick" breaks (${pickCap})`);
+    }
 }
 
 /** Dungeons and their layouts: enemies, styles and keys exist, and every roll of every layout is playable. */
@@ -417,17 +617,7 @@ function checkDungeons(content: GameContent, problems: string[]) {
         needStyle(where, ref.style);
         if (ref.lock && !content.items[ref.lock]) problems.push(`${where} is locked by unknown item "${ref.lock}"`);
     };
-    // Every pool must give something: rolls at least once, from items that exist.
-    const checkPools = (where: string, pools: ChestLootPool[]) => {
-        if (pools.length > 0 && !pools.some((pool) => pool.rolls.min >= 1)) problems.push(`${where} can come out empty`);
-        for (const pool of pools) {
-            if (!isRange(pool.rolls) || pool.entries.length === 0) problems.push(`${where} has a bad pool`);
-            for (const entry of pool.entries) {
-                if (!content.items[entry.itemId]) problems.push(`${where} has unknown item "${entry.itemId}"`);
-                if (!isRange(entry.quantity)) problems.push(`${where} "${entry.itemId}" quantity min is over max`);
-            }
-        }
-    };
+    const checkPools = (where: string, pools: ChestLootPool[]) => checkLootPools(content, where, pools, problems);
     for (const dungeon of Object.values(content.dungeons)) {
         const name = `Dungeon "${dungeon.id}"`;
         if (!content.enemies[dungeon.boss]) problems.push(`${name} has unknown boss "${dungeon.boss}"`);
@@ -486,16 +676,29 @@ export const CHUM_BAIT_IDS = built.chumBaitIds;
 
 const { fishing, elections } = GAME_CONFIG;
 export const RARITY_WEIGHT = fishing.rarityWeight;
-export const WATER_RARITIES = fishing.waterRarities;
 export const RARITY_DIFFICULTY = fishing.rarityDifficulty;
+export const FILLET = fishing.fillet;
+/** See `FishingConfig` in models.ts. */
 export const RARITY_POWER = fishing.rarityPower;
 export const PAR_TURNS = fishing.parTurns;
+export const SCENT_BOOST = fishing.scentBoost;
+export const ACTIVITY_BOOST = fishing.activityBoost;
+export const LIKED_BAIT = fishing.likedBait;
+export const TIMES_OF_DAY = fishing.timesOfDay;
 export const FISHING_TUNING = fishing.tuning;
-/** The enemies a sea creature can be, per water. */
+/** The enemies a sea creature can be. */
 export const SEA_CREATURES = fishing.seaCreatures;
 
 /** Every farming tuning number (`data/config/farming.ts`). */
 export const FARMING = GAME_CONFIG.farming;
+/** Foraging Runs' tuning, traits, growths and events (`data/config/foraging.ts`). */
+export const FORAGING = GAME_CONFIG.foraging;
+/** The museum's XP and milestone chests (`data/config/curation.ts`). */
+export const CURATION = GAME_CONFIG.curation;
+/** See `RiftConfig` in models.ts. */
+export const RIFT = GAME_CONFIG.rift;
+/** Mining's tile materials, excavation methods and exposure kinds (`data/config/mining.ts`). */
+export const MINING = GAME_CONFIG.mining;
 
 export const ELECTION_RULES = elections;
 /** In office before any election has finished. */

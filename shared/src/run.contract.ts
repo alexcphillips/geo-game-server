@@ -106,6 +106,8 @@ export type GeoHandCard = {
      * (fishing, farming): playable while it has charges.
      */
     playable?: boolean;
+    /** Combat: how many of your turns until it can be played again. Absent = ready. */
+    cooldownLeft?: number;
     /**
      * Combat: what playing it now would do to its target, worked out like an
      * enemy's intent (an attack's damage is per hit, after the target's
@@ -127,6 +129,8 @@ export type GeoRewards = {
     items: { itemId: string; quantity: number }[];
     coins: number;
     xp: { skill: string; amount: number }[];
+    /** The name of the Slayer boss these kills brought, if they did. */
+    slayerBoss?: string;
     /**
      * Chests to open one of, in place of `items`; null for a plain win. Opened
      * through `POST /geo/chests/:selectionId/open`, and listed as pending

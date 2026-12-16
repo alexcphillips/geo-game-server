@@ -22,7 +22,7 @@ Plus the [fields every item has](../README.md#fields-every-item-has).
 | `offHand` | `{ type }` | no | Off-hand only: its type from `config/weapons.ts` `offHandTypes`, e.g. `{ type: "shield" }`. Cards with `requiresOffHand` need it. |
 | `modifiers` | list of [modifiers](../EFFECTS.md#modifiers) | no | Stats while worn, e.g. +6 defense. |
 | `effects` | list of [effects](../EFFECTS.md#effects-when-x-if-y-maybe-do-z) | no | Procs and passives while worn. |
-| `unlocksCards` | list of card ids | no | Cards only usable while this is worn, e.g. a shield's `guard`. |
+| `unlocksCards` | list of card ids | no | Cards only usable while this is worn, e.g. a shield-only card. |
 | `skills` | list of `{ skill, level }` | no | Skill levels needed to equip it, e.g. `[{ skill: "combat", level: 5 }]`. Checked on equip however it was got (crafted, bought, looted); a saved loadout skips it until then. |
 
 ## Example: a shield
@@ -46,7 +46,6 @@ export default {
             actions: [{ type: "damage", to: "other", amount: 2, ignoreDefense: true }],
         },
     ],
-    unlocksCards: ["guard"],
     effectText: ["Attackers take 2 damage"],
 } satisfies Armor;
 ```

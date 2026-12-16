@@ -16,7 +16,10 @@ export type PlayerStateRow = {
     talisman_bag_pages: number;
     lunchbox_slots: number;
     bait_slots: number;
+    supply_slots: number;
     health: number | null;
+    meal_item_id: string | null;
+    meal_fights_left: number;
     camp_latitude: number | null;
     camp_longitude: number | null;
     camp_set_at: number | null;

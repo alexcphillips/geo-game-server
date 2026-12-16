@@ -13,7 +13,7 @@ Plus the [fields every item has](../README.md#fields-every-item-has).
 
 | Field | Type | Required? | What it does |
 | --- | --- | --- | --- |
-| `scent` | whole number ≥ 0 | yes | PLACEHOLDER: shown, but no rule reads it yet. |
+| `scent` | whole number ≥ 0 | yes | 1 = plain worm bait. Each point above 1 makes every non-common fish likelier by `config/fishing.ts` `scentBoost`. |
 | `chum` | `true` / `false` | no | Draws sea creatures and makes the bite come sooner. |
 | `stackSize` | whole number ≥ 1 | no (default 99) | How many fit in one stack. |
 

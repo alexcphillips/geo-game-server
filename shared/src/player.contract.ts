@@ -3,7 +3,7 @@ import type { GeoEquipmentSlot, GeoItemStat, GeoRarity } from "./content.contrac
 import type { GeoPoint } from "./distance";
 import type { GeoPetState, GeoPetUpgrade } from "./pet.contract";
 import type { GeoLunchboxSlot } from "./run.contract";
-import type { GeoWardrobe } from "./wardrobe.contract";
+import type { GeoLoadoutActivity, GeoWardrobe } from "./wardrobe.contract";
 
 /** One owned copy (or stack) of an item. */
 export type GeoInventoryEntry = {
@@ -17,6 +17,14 @@ export type GeoInventoryEntry = {
     /** Pets: its level, held item and what it gives; null for anything else. */
     pet: GeoPetState | null;
     obtainedAt: string;
+};
+
+/** The player's museum. */
+export type GeoMuseum = {
+    /** Every item id ever put on display: logged for good. */
+    logged: string[];
+    /** The pieces stored there now, one per item id, as they went in. */
+    displayed: GeoInventoryEntry[];
 };
 
 /** `GET /geo/me`: everything the app needs on launch. */
@@ -33,6 +41,9 @@ export type GeoMeResponse = {
     savedHands: GeoSavedHand[];
     lunchbox: GeoLunchbox;
     bait: GeoBait;
+    supplies: GeoSupplyPack;
+    /** The camp meal in effect, or null. */
+    meal: GeoMeal | null;
     health: GeoHealth;
     /** null until the player sets one. */
     camp: GeoCamp | null;
@@ -40,6 +51,10 @@ export type GeoMeResponse = {
     activePet: string | null;
     /** The pet left with Kat, or null. */
     petUpgrade: GeoPetUpgrade | null;
+    /** The quality fish filleted at the Angler, by item id (`fish.salmon.silver`): one entry per fish and tier. */
+    fishLog: string[];
+    /** The museum: gear logged for good, and the pieces on display now. */
+    museum: GeoMuseum;
     /** Coins to take a held item off a pet, by the held item's rarity. */
     heldItemRemovalCost: Record<GeoRarity, number>;
     /** Every stat the player has now, for the character's Stats tab. */
@@ -47,7 +62,7 @@ export type GeoMeResponse = {
     wardrobe: GeoWardrobe;
 };
 
-export type GeoStatGroup = "combat" | "fishing" | "farming";
+export type GeoStatGroup = "combat" | "fishing" | "farming" | "foraging" | "mining";
 
 /**
  * One stat's total, summed the way the server's rules read it, and where it
@@ -83,7 +98,7 @@ export type GeoHealth = {
 export const GEO_DEFEAT_HEALTH_FRACTION = 0.1;
 
 /**
- * Where the player restocks: the lunchbox and bait slots can only be packed
+ * Where the player restocks: the lunchbox, bait and supply slots can only be packed
  * within GEO_CAMP_RADIUS_METRES of it. It never expires: it stays until the
  * player sets a new one.
  * Stored rounded (GEO_CAMP_DECIMALS), never as the exact point given.
@@ -150,6 +165,36 @@ export type GeoPackLunchboxRequest = {
 };
 
 /**
+ * The camp meal in effect: its buff counts in every fight, cave trip, tree or
+ * cast of its activity until none are left. Other activities neither read
+ * nor spend it.
+ */
+export type GeoMeal = {
+    itemId: string;
+    /** What it's for: `combat`, or a gathering skill. */
+    activity: GeoLoadoutActivity;
+    /** Fights (combat), cave trips (mining), trees (foraging) or casts (fishing) left. */
+    fightsLeft: number;
+};
+
+/** Fights a combat meal lasts, unless it says otherwise. Every fight opened counts, fled ones and dungeon rooms included. PLACEHOLDER. */
+export const GEO_MEAL_FIGHTS = 5;
+
+/** What one use of a meal is, by its activity, for "3 trips left". */
+export const GEO_MEAL_UNITS: Record<GeoLoadoutActivity, { one: string; many: string }> = {
+    combat: { one: "fight", many: "fights" },
+    mining: { one: "cave trip", many: "cave trips" },
+    foraging: { one: "tree", many: "trees" },
+    fishing: { one: "cast", many: "casts" },
+};
+
+/** `POST /geo/me/meal`: eats one from the inventory, at camp. It replaces any meal in effect. */
+export type GeoEatMealRequest = {
+    itemId: string;
+    position: GeoPoint;
+};
+
+/**
  * Bait packed for fishing Runs, slotted like the lunchbox: each slot holds a
  * stack of one bait, no bait is in two slots, and packed bait has left the
  * inventory until it's unpacked or used.
@@ -171,6 +216,33 @@ export const GEO_BAIT_STACK_SIZE = 25;
 
 /** `PUT /geo/me/bait/:slot`: the slot now holds this many of this bait. */
 export type GeoPackBaitRequest = GeoPackLunchboxRequest;
+
+/**
+ * Supplies packed for cave Runs (lamp oil, charges, ropes, ladders), slotted
+ * like bait: each slot holds a stack of one supply, no supply is in two
+ * slots, and packed supplies have left the inventory until they're unpacked
+ * or used. A cave Run brings all of them; dying there doesn't take them.
+ */
+export type GeoSupplyPack = {
+    /** Slots unlocked: starts at GEO_SUPPLY_START_SLOTS, up to GEO_SUPPLY_MAX_SLOTS. */
+    slots: number;
+    contents: GeoSupplySlot[];
+};
+
+/** One supply slot: a stack of one supply. Same shape as a lunchbox slot. */
+export type GeoSupplySlot = GeoLunchboxSlot;
+
+/** Supply slots a new player has. PLACEHOLDER. */
+export const GEO_SUPPLY_START_SLOTS = 3;
+
+/** Most supply slots a player can unlock. */
+export const GEO_SUPPLY_MAX_SLOTS = 6;
+
+/** Most of one supply a slot holds. PLACEHOLDER. */
+export const GEO_SUPPLY_STACK_SIZE = 10;
+
+/** `PUT /geo/me/supplies/:slot`: the slot now holds this many of this supply. */
+export type GeoPackSuppliesRequest = GeoPackLunchboxRequest;
 
 /**
  * Only talismans in the bag count in a fight, and it holds one copy of each.

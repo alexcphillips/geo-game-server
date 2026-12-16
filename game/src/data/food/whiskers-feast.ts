@@ -4,6 +4,7 @@ export default {
     id: "whiskers-feast",
     name: "Whiskers Feast",
     rarity: "legendary",
+    sellValue: 384,
     icon: "hot-meal",
     description: "A legend, served whole. One plate feeds a fight.",
     stats: [{ label: "Then", value: "8 a turn for 3 turns" }],

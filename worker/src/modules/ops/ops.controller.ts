@@ -10,7 +10,7 @@ import { grantStarterKit } from "../accounts/starter-kit";
 import { setRoleByEmail } from "../admin/admin.repository";
 import { runDueJobs } from "../../jobs";
 import { settleFarmWeeks } from "../farming/farming.contests";
-import { addCoins, addSkillXp, grantItems, ownModifiers, type CoinReason, type ItemGrant } from "../player/player.repository";
+import { addCoins, grantItems, grantSkillXp, ownModifiers, type CoinReason, type ItemGrant } from "../player/player.repository";
 import { recordQuestEvents } from "../quests/quests.repository";
 import { DELETE_PROGRESS_JOBS, PROGRESS_TABLES, RESET_PLAYERS } from "./ops.sql.ts";
 
@@ -105,7 +105,7 @@ export async function xp(c: Ctx) {
     const { playerId, skill, amount } = await playerBody<{ skill?: unknown; amount?: unknown }>(c);
     if (typeof skill !== "string" || typeof amount !== "number" || !Number.isSafeInteger(amount)) throw AppError.badRequest("skill and a whole amount are needed");
     const { db } = c.var.world;
-    db.transaction(() => addSkillXp(db, playerId, skill, amount));
+    db.transaction(() => grantSkillXp(db, playerId, skill, amount));
     return c.body(null, 204);
 }
 

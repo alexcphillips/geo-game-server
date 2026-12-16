@@ -1,3 +1,4 @@
+import type { GeoSupplyKind } from "./mining.contract";
 import type { GeoRecipe, GeoSkillRequirement } from "./crafting.contract";
 import type { GeoQualityTier } from "./fishing.contract";
 
@@ -69,16 +70,27 @@ export type GeoItemView = {
     slot?: GeoEquipKind;
     /** A fishing rod: main-hand gear that isn't a weapon. */
     rod?: true;
+    /** A foraging axe: main-hand gear that isn't a weapon. */
+    axe?: true;
+    /** A mining pickaxe: main-hand gear that isn't a weapon. */
+    pickaxe?: true;
     /** Equipment: names of the cards it makes available while worn. */
     unlocksCards?: string[];
-    /** Equipment: skill levels needed to equip it. The server refuses without them. */
+    /** Equipment: skill levels needed to equip it. Cave supplies: to pack it. The server refuses without them. */
     skills?: GeoSkillRequirement[];
     /** Weapons and armor: which reforges it takes (`GeoReforgeView.appliesTo`). */
     reforgeTarget?: GeoReforgeTarget;
     /** Consumables that are food: packable in the lunchbox and eaten in a Run. */
     food?: { tags: string[] };
+    /** Consumables that are camp meals: eaten at camp for a buff that lasts GEO_MEAL_FIGHTS fights. */
+    meal?: true;
     /** Consumables that are bait: packable in the bait slots and used in a fishing Run. */
     bait?: boolean;
+    /**
+     * Consumables that are cave supplies: packable in the supply slots and used up in a mining Run. A `fuel` or
+     * `charge` matches a mining card's `uses`; a `rope`, `ladder`, `rail` or `lift` is laid with the Build action.
+     */
+    supply?: { kind: GeoSupplyKind };
     /** Seeds: the crop they grow into. Planted straight from the inventory. */
     seedOf?: string;
     /** A quality catch's tier, e.g. a Silver Salmon. */

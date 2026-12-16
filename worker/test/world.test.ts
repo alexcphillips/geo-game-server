@@ -66,13 +66,13 @@ describe("world", () => {
         await inWorld((db) => {
             const insert = `INSERT INTO places (id, kind, name, latitude, longitude, active, settings, created_at, updated_at)
                             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0);`;
-            db.run(insert, crypto.randomUUID(), "fishing", "Pond", HERE.latitude + 0.001, HERE.longitude, 1, `{"fishing":{"tier":"pond"}}`);
+            db.run(insert, crypto.randomUUID(), "fishing", "Pond", HERE.latitude + 0.001, HERE.longitude, 1, `{"fishing":{"water":"pond"}}`);
             db.run(insert, crypto.randomUUID(), "mining", "Shut", HERE.latitude, HERE.longitude, 0, "{}");
             db.run(insert, crypto.randomUUID(), "landmark", "Far", HERE.latitude + 1, HERE.longitude, 1, "{}");
         });
         const near = await call<GeoPlacesResponse>("GET", `${GEO_API_PATHS.places}?latitude=${HERE.latitude}&longitude=${HERE.longitude}`, token);
         expect(near.status).toBe(200);
         expect(near.body.places.map((place) => place.name)).toEqual(["Pond"]);
-        expect(near.body.places[0]?.settings).toEqual({ fishing: { tier: "pond" } });
+        expect(near.body.places[0]?.settings).toEqual({ fishing: { water: "pond" } });
     });
 });

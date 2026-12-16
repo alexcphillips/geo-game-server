@@ -4,6 +4,7 @@ export default {
     id: "farm.exterminators-oath",
     name: "Exterminator's Oath",
     rarity: "epic",
+    sellValue: 216,
     icon: "bug-net",
     description: "You swear it on the shell of the first one you ever caught.",
     stats: [

@@ -6,5 +6,5 @@ export default {
     rarity: "uncommon",
     icon: "lantern-flame",
     description: "A flame that burns without fuel, or warmth.",
-    effectText: ["Necromancy XP +4%"],
+    modifiers: [{ stat: "necromancyXp", kind: "percent", value: 0.04 }],
 } satisfies Talisman;

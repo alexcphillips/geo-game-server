@@ -19,7 +19,6 @@ import type { BattleState } from "../../../../game/src/engine/engine.types";
 import { createRng, randomSeed } from "../../../../game/src/engine/rng";
 import { AppError } from "../../../../game/src/http/AppError";
 import type { World } from "../../app";
-import { endOpenFishing } from "../fishing/fishing.repository";
 import * as playerRepository from "../player/player.repository";
 import * as runsRepository from "../runs/runs.repository";
 import type { RunRecord } from "../runs/runs.types";
@@ -48,14 +47,12 @@ const SPRING_HEAL_SHARE = 0.25;
 
 /**
  * Refuses a player who can't go into a dungeon right now: in a fight,
- * already in a dungeon, an empty combat hand. A fishing spot is left, as for
- * any fight.
+ * already in a dungeon, an empty combat hand. A fishing spot or a tree is
+ * left, as for any fight.
  */
 export function assertCanEnter(world: World, playerId: string) {
     const { db } = world;
-    const active = runsRepository.findLiveRun(db, playerId);
-    if (active?.kind === "fishing") endOpenFishing(db, active);
-    else if (active) throw AppError.badRequest("You're already in a Run. Finish or flee it first.");
+    runsRepository.leaveGatheringRun(db, runsRepository.findLiveRun(db, playerId), "You're already in a Run. Finish or flee it first.");
     if (findActiveRunId(db, playerId)) throw AppError.badRequest("You're already in a dungeon");
     if (playerRepository.findHand(db, playerId, "combat").length === 0) throw AppError.badRequest("Your combat hand is empty");
 }
@@ -165,7 +162,7 @@ function startBoss(world: World, run: LoadedRun, now: number, opened: Map<string
     const { opened: fights, refused } = runsRepository.openSharedCombatRun(
         world,
         going.map((member) => ({ playerId: member.player_id, startHealth: member.state.health })),
-        { enemyId: dungeon.boss, spawnId: null, enemyModifiers: dungeon.bossModifiers, keepsHealth: true, dungeonRunId: run.row.id, dungeonRoom: boss.id },
+        { enemyId: dungeon.boss, spawnId: null, enemyModifiers: dungeon.bossModifiers, isBoss: true, keepsHealth: true, dungeonRunId: run.row.id, dungeonRoom: boss.id },
     );
     for (const member of going) {
         const fight = fights.get(member.player_id);

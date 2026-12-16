@@ -12,6 +12,8 @@ Plus the [fields every item has](../README.md#fields-every-item-has).
 | Field | Type | Required? | What it does |
 | --- | --- | --- | --- |
 | `heal` | whole number ≥ 1 | no | Heals the eater this much, never past max health. Also adds a "Heals" row to the item page. Mending never raises it. |
+| `quick` | true/false | no | In a fight, eating it doesn't take the turn. One quick food a turn. |
+| `meal` | `{ modifiers?, effects?, activity?, lasts? }` | no | Makes it a **camp meal**, not lunchbox food: eaten at camp, these count like gear in its `activity` (`combat` by default, or `mining`, `foraging`, `fishing`) for `lasts` uses (default `GEO_MEAL_FIGHTS`): fights, cave trips, fresh trees or casts. Other activities neither read nor spend it, so the one meal slot is a choice of what the next outing is. One at a time. A meal takes no `heal`, `quick`, `actions` or `effects`; describe it in `effectText`. |
 | `actions` | list of [actions](../EFFECTS.md#actions) | no | Done after the heal. `self` is the eater. Usually `applyStatus` for a buff that lasts. |
 | `effects` | list of [effects](../EFFECTS.md#effects-when-x-if-y-maybe-do-z) | no | Food-only rules, heard only as this food is eaten (`foodEaten`). |
 | `tags` | list of text | no | e.g. `spicy`, `fish`, `hearty`. Gear can react with `foodHasTag`, e.g. "spicy food heals 20% more". |

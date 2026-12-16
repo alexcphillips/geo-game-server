@@ -21,8 +21,8 @@ export default {
 field, its explanation on hover, and a red underline on a mistake (a typo'd
 field, a string where a number goes) as you type. The models are in
 `content/models.ts`, one per folder: `Card`, `Weapon`, `Armor`, `Ring`, `Amulet`,
-`Talisman`, `Material`, `Food`, `Bait`, `MiscItem`, `Fish`, `Enemy`,
-`Status`, `Recipe`, `Vendor`, `Reforge`, `Mayor`, `Dungeon`, `DungeonLayout`, `RoomStyle`, `Quest`, plus a `…Config` for each file in
+`Axe`, `Pickaxe`, `Talisman`, `Material`, `Food`, `Bait`, `Supply`, `MiscItem`, `Fish`, `TreeSpecies`, `CaveType`, `SetPiece`, `Enemy`,
+`Status`, `Recipe`, `Vendor`, `Reforge`, `Mayor`, `Dungeon`, `DungeonLayout`, `RoomStyle`, `Quest`, `SlayerLine`, plus a `…Config` for each file in
 `config/`. Keep data files to plain values: no imports but the model, no
 logic.
 
@@ -62,14 +62,20 @@ One entry per file, named by its id: `data/weapons/claymore.ts` has
 | `rings/` | Rings | [rings](rings/README.md) |
 | `amulets/` | Amulets | [amulets](amulets/README.md) |
 | `rods/` | Fishing rods: what a cast can hook and land | [rods](rods/README.md) |
+| `axes/` | Foraging axes: which foraging cards a Run can play | [axes](axes/README.md) |
+| `pickaxes/` | Mining pickaxes: the hardest tile a pick card breaks | [pickaxes](pickaxes/README.md) |
 | `talismans/` | Talismans for the Talisman Bag | [talismans](talismans/README.md) |
 | `materials/` | Crafting materials, by skill | [materials](materials/README.md) |
 | `food/` | Food for the lunchbox | [food](food/README.md) |
 | `bait/` | Fishing bait | [bait](bait/README.md) |
+| `supplies/` | Lamp oil, charges, ropes, ladders, rails and lifts packed for caves | [supplies](supplies/README.md) |
 | `misc/` | Keys, nets, lenses and anything else | [misc](misc/README.md) |
 | `pets/` | Pets: stats while active, levelled by skill XP | [pets](pets/README.md) |
 | `pet-items/` | Items a pet holds | [pet items](pet-items/README.md) |
 | `fish/` | Fish that bite in a fishing Run | [fish](fish/README.md) |
+| `trees/` | Tree species for foraging Runs | [trees](trees/README.md) |
+| `caves/` | Cave types for mining Runs | [caves](caves/README.md) |
+| `set-pieces/` | Hand-drawn cave pockets and entrances | [set pieces](set-pieces/README.md) |
 | `crops/` | Crops that grow on the farm | [crops](crops/README.md) |
 | `pests/` | Pests that come for the farm's crops | [pests](pests/README.md) |
 | `mutations/` | Secret crops that sprout from recipes | [mutations](mutations/README.md) |
@@ -86,6 +92,7 @@ One entry per file, named by its id: `data/weapons/claymore.ts` has
 | `room-styles/` | How dungeon room outlines are drawn | [room styles](room-styles/README.md) |
 | `config/` | Tuning numbers: player stats, spawns, fishing, starter kit… | [config](config/README.md) |
 | `quests/` | Quests: objectives and turn-in rewards | [quests](quests/README.md) |
+| `slayer/` | Slayer quests: what to hunt, the boss it brings, its price | [slayer](slayer/README.md) |
 
 Rules (attacks, heals, procs, conditions) work the same everywhere they
 appear: see [EFFECTS.md](EFFECTS.md).
@@ -110,7 +117,7 @@ selling Reel sells `card.fish.reel`.
 
 ## Fields every item has
 
-Cards, weapons, armor, rings, amulets, rods, talismans, materials, food, bait and misc all
+Cards, weapons, armor, rings, amulets, rods, talismans, materials, food, bait, supplies and misc all
 start with these:
 
 | Field | Type | Required? | What it does |

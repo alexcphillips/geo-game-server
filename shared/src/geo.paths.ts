@@ -27,8 +27,12 @@ export const GEO_API_PATHS = {
         lunchboxSlot: "/geo/me/lunchbox/:slot",
         /** POST: eats one food from the slot between fights, for its healing. Anywhere. */
         eatLunchbox: "/geo/me/lunchbox/:slot/eat",
+        /** POST { itemId, position }: eats a camp meal, whose buff lasts GEO_MEAL_FIGHTS fights. At camp only, not mid-Run. */
+        meal: "/geo/me/meal",
         /** PUT { itemId, quantity } packs bait into the slot; DELETE unpacks it. */
         baitSlot: "/geo/me/bait/:slot",
+        /** PUT { itemId, quantity, position } packs a cave supply into the slot; DELETE unpacks it. Not mid-Run. */
+        supplySlot: "/geo/me/supplies/:slot",
         /** PUT { position } sets camp (once every GEO_CAMP_MOVE_DAYS); DELETE forgets it. */
         camp: "/geo/me/camp",
         /** POST { amount, position }: purse → bank. At camp only, not mid-Run. */
@@ -56,6 +60,8 @@ export const GEO_API_PATHS = {
         /** POST: turn in a ready quest, from anywhere, for its reward. */
         claim: "/geo/quests/:questId/claim",
     },
+    /** GET: the player's Slayer quest and those they could start. POST `GeoStartSlayerRequest` starts one; DELETE gives it up. */
+    slayer: "/geo/slayer",
     /** Dev servers only: testing tools. Production answers 404. */
     dev: {
         /** POST: puts an enemy within reach of the player now. */
@@ -83,6 +89,12 @@ export const GEO_API_PATHS = {
         petUpgrade: "/geo/vendors/:vendorId/pet-upgrade",
         /** POST: takes the pet back from Kat, once it's ready. */
         collectPetUpgrade: "/geo/vendors/:vendorId/pet-upgrade/collect",
+        /** POST { inventoryId }: puts a piece of gear on display in the museum (the Curator). */
+        museumDonate: "/geo/vendors/:vendorId/museum",
+        /** POST { itemId }: takes a displayed piece back; it stays logged. */
+        museumTakeBack: "/geo/vendors/:vendorId/museum/take-back",
+        /** POST { inventoryId, quantity }: cuts quality fish into regular ones, logging each fish × tier the first time. */
+        fillet: "/geo/vendors/:vendorId/fillet",
     },
     crafting: {
         /** POST { quantity }: crafts a recipe that many times. */
@@ -185,12 +197,36 @@ export const GEO_API_PATHS = {
         leave: "/geo/dungeon-runs/:dungeonRunId/leave",
     },
     fishing: {
-        /** POST { tier }: open a fishing Run at a spot, or resume the open one. */
+        /** POST { placeId }: open a fishing Run at a spot, or resume the open one. */
         start: "/geo/fishing",
         /** POST GeoFishingAction: cast, wait, strike, play a card… */
         actions: "/geo/fishing/:runId/actions",
         /** POST: leave the spot, ending the Run. */
         leave: "/geo/fishing/:runId/leave",
+    },
+    rift: {
+        /** GET: today's walking toward the rift and the open spot (GeoRiftResponse). POST GeoOpenRiftRequest: open today's spot here (GeoRiftResponse). */
+        today: "/geo/rift",
+    },
+    foraging: {
+        /** POST { placeId }: the tree at a foraging place (rolled and saved the first time). Returns GeoForagingTreeView. */
+        tree: "/geo/foraging/tree",
+        /** POST { placeId }: open a foraging Run on that place's tree, or resume the open one. */
+        start: "/geo/foraging",
+        /** POST GeoForagingAction: play a card, or walk away. */
+        actions: "/geo/foraging/:runId/actions",
+    },
+    mining: {
+        /** POST { caveId }: from a mining hotspot (the app's check), open a Run in the player's cave of that type (made the first time), or resume the open one. Returns GeoCaveRunView. */
+        start: "/geo/mining",
+        /** GET: the survey report for every cave type, for the mining hotspot GUI (GeoCaveSurveyResponse). */
+        caves: "/geo/mining/caves",
+        /** POST GeoMiningAction: move to a tile, play a card, drop haul, or leave. Returns GeoCaveRunView. */
+        /** GET: one of the player's cave Runs as it stands, open or ended (GeoCaveRunView, `outcome` set once ended). */
+        run: "/geo/mining/:runId",
+        /** POST: the app has shown this ended Run's results (`yours.unseenRunId`); it stops being offered. Returns 204. */
+        seen: "/geo/mining/:runId/seen",
+        actions: "/geo/mining/:runId/actions",
     },
     inbox: {
         /** GET: the player's messages and announcements. */

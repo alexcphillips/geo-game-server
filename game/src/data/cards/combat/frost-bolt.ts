@@ -9,6 +9,7 @@ export default {
     stats: [{ label: "Damage", value: "50% of Attack" }, { label: "Applies", value: "Frozen" }],
     skill: "combat",
     maxCharges: 15,
+    cooldown: 3,
     targets: "enemy",
     tags: ["ice"],
     actions: [

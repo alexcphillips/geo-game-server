@@ -1,4 +1,4 @@
-import type { GeoItemStat } from "@geo/shared";
+import { geoSkillName, type GeoItemStat } from "@geo/shared";
 import type { StatId, StatModifier } from "../engine/engine.types";
 
 const STAT_LABELS: Partial<Record<StatId, string>> = {
@@ -15,15 +15,22 @@ const STAT_LABELS: Partial<Record<StatId, string>> = {
     magicFind: "Magic Find",
     damageDealt: "Bonus Damage",
     armorPen: "Armor Pen",
+    coinDrops: "Coin Drops",
     eelChance: "Eel Chance",
     baitSaveChance: "Bait Save Chance",
     seaCreatureChance: "Sea Creature Chance",
     farmingFortune: "Farming Fortune",
+    foragingFortune: "Foraging Fortune",
+    miningFortune: "Mining Fortune",
+    packCapacity: "Pack Capacity",
+    lampLight: "Lamp Light",
     pestChance: "Pest Chance",
     mutationChance: "Mutation Chance",
+    allSkillXp: "All Skill XP",
 };
 
-export const statLabel = (stat: StatId) => STAT_LABELS[stat] ?? stat;
+/** A skill's XP bonus (world/skill-xp.ts) is named for the skill: "fishingXp" → "Fishing XP". */
+export const statLabel = (stat: StatId) => STAT_LABELS[stat] ?? (stat.endsWith("Xp") ? `${geoSkillName(stat.slice(0, -2))} XP` : stat);
 
 /** Fractions, shown as percentages even when flat (+0.05 → +5%). */
 export const FRACTION_STATS = new Set<StatId>([

@@ -7,4 +7,5 @@ export default {
     icon: "cut-diamond",
     description: "A red stone with a warmth to it.",
     skill: "mining",
+    weight: 1,
 } satisfies Material;

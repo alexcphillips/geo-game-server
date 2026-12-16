@@ -1,6 +1,7 @@
 import type { GeoHandCard } from "./run.contract";
-import type { GeoFishingTier } from "./place.contract";
+import type { GeoFishingActivity } from "./fishing-activity";
 import type { GeoRarity } from "./content.contract";
+import type { GeoFarmWeather } from "./farming.contract";
 
 /**
  * Fishing Runs: a session at a fishing spot. Each cast spends one bait, the
@@ -14,6 +15,21 @@ export const GEO_QUALITY_TIERS = ["bronze", "silver", "gold", "ruby"] as const;
 export type GeoQualityTier = (typeof GEO_QUALITY_TIERS)[number];
 
 export type GeoFishIntent = "run" | "thrash" | "dive" | "rest" | "jump";
+
+/** Times of day, by the player's own clock. Some fish only bite in some. */
+export const GEO_FISH_TIMES = ["dawn", "day", "dusk", "night"] as const;
+export type GeoFishTime = (typeof GEO_FISH_TIMES)[number];
+
+/**
+ * What's biting depends on the time of day and the weather. The weather is
+ * the player's own sky: the same seeded forecast as their farm.
+ */
+export type GeoFishingConditions = {
+    time: GeoFishTime;
+    weather: GeoFarmWeather;
+    /** Fish ids that can bite here now, with this rod and bait on the hook. */
+    biting: string[];
+};
 
 /**
  * ready: nothing in the water. waiting: the bobber is under, strike it.
@@ -89,8 +105,8 @@ export type GeoFishingOutcome =
 
 export type GeoFishingRunView = {
     id: string;
-    /** The water: which rarities can bite. */
-    tier: GeoFishingTier;
+    /** How lively the fish were when the Run opened: livelier water makes rarer bites likelier. */
+    activity: GeoFishingActivity;
     phase: GeoFishingPhase;
     /** While hooked or fighting. */
     fish: GeoFishSilhouette | null;
@@ -108,11 +124,16 @@ export type GeoFishingRunView = {
     power: number;
     /** The equipped rod: the rarest fish it can hook, and the best quality it can land (null: none). */
     rod: { name: string; maxRarity: GeoRarity; maxTier: GeoQualityTier | null };
+    /** The time and weather, and what can bite in them. */
+    conditions: GeoFishingConditions;
 };
 
-/** `POST /geo/fishing`: open (or resume) a fishing Run at water of this tier. */
+/** `POST /geo/fishing`: open (or resume) a fishing Run at a fishing spot. */
 export type GeoStartFishingRequest = {
-    tier: GeoFishingTier;
+    /** The spot's place id, which sets its activity (`geoFishingActivity`). */
+    placeId: string;
+    /** The phone's offset from UTC in minutes (east positive), for the time of day. Unset: UTC. */
+    utcOffsetMinutes?: number;
 };
 
 /** `POST /geo/fishing/:runId/actions`: one step of the cast. */

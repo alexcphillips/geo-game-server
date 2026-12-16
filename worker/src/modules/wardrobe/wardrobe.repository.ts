@@ -168,15 +168,28 @@ export function wearLoadout(db: Db, playerId: string, slot: number) {
  * player-set rule could match on later ("entering this dungeon", "fighting
  * this creature"); for now only the activity decides.
  */
-export type LoadoutTrigger = { activity: "fishing" } | { activity: "combat"; enemyId: string; dungeonId: string | null };
+export type LoadoutTrigger = { activity: "fishing" } | { activity: "foraging" } | { activity: "mining" } | { activity: "combat"; enemyId: string; dungeonId: string | null };
 
 const isRod = (itemId: string | undefined) => {
     const item = itemId ? CONTENT.items[itemId] : undefined;
     return item?.kind === "equipment" && !!item.rod;
 };
 
+const isAxe = (itemId: string | undefined) => {
+    const item = itemId ? CONTENT.items[itemId] : undefined;
+    return item?.kind === "equipment" && !!item.axe;
+};
+
+const isPickaxe = (itemId: string | undefined) => {
+    const item = itemId ? CONTENT.items[itemId] : undefined;
+    return item?.kind === "equipment" && !!item.pickaxe;
+};
+
+/** What a gathering activity needs held, for the fallback when no loadout is tagged for it. */
+const HELD_FOR = { fishing: isRod, foraging: isAxe, mining: isPickaxe } as const;
+
 /**
- * As an activity starts (a fight, a fishing Run or a step in one): wears the
+ * As an activity starts (a fight, a fishing Run or a step in one, a foraging or mining Run): wears the
  * loadout auto-swap picks for it, if it isn't already worn. In the Run's own
  * transaction, before the player's gear is read. Returns whether it swapped.
  */
@@ -200,11 +213,13 @@ function pickAutoLoadout(db: Db, playerId: string, state: WardrobeStateRow, trig
     const tagged = loadouts.find((row) => row.auto_for === activity);
     if (tagged) return tagged.slot;
 
-    // Fishing with none tagged: the first loadout with a rod, unless one's held.
-    if (activity === "fishing") {
-        if (isRod(db.one<{ item_id: string }>(sql.FIND_MAIN_HAND_ITEM, playerId)?.item_id)) return null;
+    // Fishing, foraging or mining with none tagged: the first loadout with a
+    // rod (an axe, a pickaxe), unless one's held.
+    if (activity !== "combat") {
+        const fits = HELD_FOR[activity];
+        if (fits(db.one<{ item_id: string }>(sql.FIND_MAIN_HAND_ITEM, playerId)?.item_id)) return null;
         const owned = findOwned(db, playerId, referencedIds(loadouts));
-        return loadouts.find((row) => isRod(owned.get(row.equipment.mainHand ?? "")))?.slot ?? null;
+        return loadouts.find((row) => fits(owned.get(row.equipment.mainHand ?? "")))?.slot ?? null;
     }
     return null;
 }

@@ -5,6 +5,7 @@ export default {
     name: "Angler",
     icon: "fishing-pole",
     description: "Bait, tackle and a lot of opinions.",
+    fish: true,
     sells: [
         { itemId: "worm-bait", price: 1 },
         { itemId: "bloody-bait", price: 25 },

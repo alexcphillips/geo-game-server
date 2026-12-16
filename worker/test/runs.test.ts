@@ -19,7 +19,7 @@ import { dueAt, schedule } from "../src/modules/jobs/jobs.repository";
 import { addCoins } from "../src/modules/player/player.repository";
 import { battleKey, openSharedCombatRun } from "../src/modules/runs/runs.repository";
 import type { World } from "../src/world";
-import { amountOf, call, inWorld, newPlayer, path, rowsWrittenBy, world } from "./helpers";
+import { amountOf, call, grant, inWorld, newPlayer, path, rowsWrittenBy, world } from "./helpers";
 
 /** Fights, fishing, chests and the World's clock, end to end in workerd: ported from server/src/dev/geo-smoke.ts and its fishing and chests smokes. */
 
@@ -112,6 +112,20 @@ describe("combat Runs", () => {
         expect(ate.body.lunchbox.contents[0]).toMatchObject({ itemId: "bread", quantity: 4 });
         expect((await call("POST", path(GEO_API_PATHS.me.eatLunchbox, { slot: 3 }), token)).status).toBe(400);
         expect((await me()).health).toEqual(ate.body.health);
+    });
+
+    it("scales coin drops by the winner's own gear", async () => {
+        const { token, id, me } = await newPlayer("gilded");
+        const [belt] = await grant(id, "gilded-belt");
+        expect((await call("PUT", path(GEO_API_PATHS.me.equipmentSlot, { slot: "belt" }), token, { inventoryId: belt })).status).toBe(200);
+        // The combat loadout is the active one, so auto-swap keeps the belt on.
+        const run = (await startFight(token)).body.run;
+        expect((await me()).equipment.belt).toBe(belt);
+        const modifiers = await inWorld((db) => {
+            const state = JSON.parse(db.one<{ state: string }>(`SELECT state FROM runs WHERE id = ?;`, run.id)!.state) as { combatants: { side: string; modifiers: { stat: string }[] }[] };
+            return state.combatants.find((c) => c.side === "player")!.modifiers;
+        });
+        expect(modifiers).toContainEqual({ stat: "coinDrops", kind: "percent", value: 0.25 });
     });
 
     it("dev kill: every carried coin goes, and the fight ends as a defeat", async () => {
@@ -238,11 +252,11 @@ describe("fishing", () => {
     it("casts, fights a fish with the starter hand, and lands it: bait, charges, fish and XP saved", async () => {
         const { token, me } = await newPlayer("angler");
         expect((await call("POST", GEO_API_PATHS.fishing.start, token, { tier: "ocean-ish" })).status).toBe(400);
-        let run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" })).body;
+        let run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "test-pond" })).body;
         expect(run.phase).toBe("ready");
         // Auto-swap put the rod on.
         expect(run.rod.name).toBeTruthy();
-        const resumed = await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" });
+        const resumed = await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "test-pond" });
         expect(resumed.body.id).toBe(run.id);
         expect((await call("PUT", path(GEO_API_PATHS.me.hand, { skill: "fishing" }), token, { inventoryIds: [] })).status).toBe(400);
 
@@ -281,9 +295,27 @@ describe("fishing", () => {
         expect((await call("POST", path(GEO_API_PATHS.fishing.actions, { runId: run.id }), token, { type: "cast" })).status).toBe(400);
     });
 
+    it("counts a fishing meal cast by cast, and only when fishing", async () => {
+        const { token, id, me } = await newPlayer("chowder");
+        const plain = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "test-pond" })).body;
+        await call("POST", path(GEO_API_PATHS.fishing.leave, { runId: plain.id }), token);
+        await inWorld((db) => db.run(`UPDATE players SET meal_item_id = 'anglers-chowder', meal_fights_left = 15 WHERE id = ?;`, id));
+        expect((await me()).meal).toEqual({ itemId: "anglers-chowder", activity: "fishing", fightsLeft: 15 });
+
+        // A fight neither reads nor spends it.
+        const fight = await startFight(token);
+        await call("POST", path(runs.flee, { runId: fight.body.run.id }), token);
+        expect((await me()).meal?.fightsLeft).toBe(15);
+
+        const run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "test-pond" })).body;
+        expect(run.power).toBe(plain.power + 3);
+        expect((await call("POST", path(GEO_API_PATHS.fishing.actions, { runId: run.id }), token, { type: "cast" })).status).toBe(200);
+        expect((await me()).meal?.fightsLeft).toBe(14);
+    });
+
     it("leaves the spot", async () => {
         const { token } = await newPlayer("leaver");
-        const run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { tier: "pond" })).body;
+        const run = (await call<GeoFishingRunView>("POST", GEO_API_PATHS.fishing.start, token, { placeId: "test-pond" })).body;
         expect((await call("POST", path(GEO_API_PATHS.fishing.leave, { runId: run.id }), token)).status).toBe(204);
         expect((await call("POST", path(GEO_API_PATHS.fishing.leave, { runId: run.id }), token)).status).toBe(400);
         expect((await call("PUT", path(GEO_API_PATHS.me.hand, { skill: "fishing" }), token, { inventoryIds: [] })).status).toBe(200);

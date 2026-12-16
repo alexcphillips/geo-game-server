@@ -7,4 +7,5 @@ export default {
     icon: "gold-nuggets",
     description: "Heavy for its size, and never dull.",
     skill: "mining",
+    weight: 2,
 } satisfies Material;

@@ -105,12 +105,12 @@ function loadFarm(db: Db, playerId: string, now: Date): LoadedFarm {
         weather,
     });
     if (played.gains.length > 0) playerRepository.grantItems(db, playerId, played.gains);
-    if (played.xp > 0) playerRepository.addSkillXp(db, playerId, "farming", played.xp);
+    const xpGained = playerRepository.addSkillXp(db, playerId, "farming", played.xp);
     recordHarvests(db, playerId, played.harvested, now);
     return {
         state: refreshOrders(played.state, FARMING, CONTENT.crops, sellValue, now),
         weather,
-        away: { log: played.log, gained: played.gains, xpGained: played.xp },
+        away: { log: played.log, gained: played.gains, xpGained },
         stored: row.state,
     };
 }
@@ -208,7 +208,7 @@ export function actFarm(db: Db, playerId: string, action: GeoFarmAction): GeoFar
     for (const used of result.itemsUsed) playerRepository.takeItems(db, playerId, used.itemId, used.quantity);
     if (result.cardPlayed) playerRepository.setCharges(db, playerId, result.cardPlayed.inventoryId, result.cardPlayed.chargesLeft);
     if (result.gains.length > 0) playerRepository.grantItems(db, playerId, result.gains);
-    playerRepository.addSkillXp(db, playerId, "farming", result.xp);
+    const xpGained = playerRepository.addSkillXp(db, playerId, "farming", result.xp);
     recordHarvests(db, playerId, result.harvested, now);
     saveFarm(db, playerId, loaded, result.state);
 
@@ -219,7 +219,7 @@ export function actFarm(db: Db, playerId: string, action: GeoFarmAction): GeoFar
               ? [{ ...card, chargesLeft: result.cardPlayed.chargesLeft }]
               : [],
     );
-    return viewOf(db, playerId, result.state, loaded.weather, afterAway(loaded.away, { log: result.log, gained: result.gains, xpGained: result.xp }), handAfter);
+    return viewOf(db, playerId, result.state, loaded.weather, afterAway(loaded.away, { log: result.log, gained: result.gains, xpGained }), handAfter);
 }
 
 /**
@@ -253,11 +253,11 @@ export function adminNextCycle(db: Db, playerId: string): GeoFarmView {
         weather(new Date(state.accruedAt).getTime()),
     );
     if (step.gains.length > 0) playerRepository.grantItems(db, playerId, step.gains);
-    if (step.xp > 0) playerRepository.addSkillXp(db, playerId, "farming", step.xp);
+    const xpGained = playerRepository.addSkillXp(db, playerId, "farming", step.xp);
     recordHarvests(db, playerId, step.harvested, now);
     const next = refreshOrders(step.state, FARMING, CONTENT.crops, sellValue, now);
     saveFarm(db, playerId, loaded, next);
-    return viewOf(db, playerId, next, weather, afterAway(away, { log: ["Admin: skipped ahead one cycle.", ...step.log], gained: step.gains, xpGained: step.xp }));
+    return viewOf(db, playerId, next, weather, afterAway(away, { log: ["Admin: skipped ahead one cycle.", ...step.log], gained: step.gains, xpGained }));
 }
 
 /**
@@ -274,7 +274,7 @@ export function research(db: Db, playerId: string, { mutationId }: GeoResearchRe
     playerRepository.takeItems(db, playerId, mutation.produce, 1);
     state.lab.push(mutation.id);
     playerRepository.addCoins(db, playerId, mutation.research.coins, "research-lab", mutation.id);
-    playerRepository.addSkillXp(db, playerId, "farming", mutation.research.xp);
+    const xpGained = playerRepository.addSkillXp(db, playerId, "farming", mutation.research.xp);
     saveFarm(db, playerId, loaded, state);
 
     return viewOf(
@@ -285,7 +285,7 @@ export function research(db: Db, playerId: string, { mutationId }: GeoResearchRe
         afterAway(loaded.away, {
             log: [`The Research Lab logged ${mutation.name}: its recipe is in the journal. +${mutation.research.coins} coins.`],
             gained: [],
-            xpGained: mutation.research.xp,
+            xpGained,
         }),
     );
 }

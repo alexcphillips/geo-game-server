@@ -12,6 +12,7 @@ export default {
     skill: "combat",
     requiresWeapon: ["greatsword"],
     maxCharges: 20,
+    cooldown: 2,
     targets: "enemy",
     actions: [
         {

@@ -1,5 +1,5 @@
 import { GEO_COMBAT_DAMAGE_PER_LEVEL, type GeoItemStat, type GeoStatGroup, type GeoStatLine } from "@geo/shared";
-import { CONTENT, GAME_CONFIG, reforgeModifiers } from "../content";
+import { CONTENT, GAME_CONFIG, MINING, reforgeModifiers } from "../content";
 import { FRACTION_STATS, modifierRow, statLabel, tidy } from "../content/stat-rows";
 import { DAMAGE_DEALT_STAT, type StatId, type StatModifier } from "../engine/engine.types";
 import { applyModifiers } from "../engine/stats";
@@ -23,6 +23,8 @@ export type StatSheetInput = {
     pet: PetModifierSources;
     combatLevel: number;
     globalModifiers: StatModifier[];
+    /** The camp meal in effect, if any. */
+    mealModifiers?: StatModifier[];
 };
 
 type StatDef = { id: StatId; group: GeoStatGroup; base: number };
@@ -46,6 +48,10 @@ const DESCRIPTIONS: Record<StatId, string> = {
     eelChance: "Chance a catch is an eel. Not in use yet.",
     baitSaveChance: "Chance a cast doesn't use up your bait.",
     farmingFortune: "More crops per harvest: each 100 adds the harvest again; the rest is a chance of one more.",
+    foragingFortune: "More logs and branches when a tree falls: each 100 adds them again; the rest is a chance of one more.",
+    miningFortune: "More from every ore deposit you mine: each 100 adds it again; the rest is a chance of one more.",
+    lampLight: "How much light your lamp starts with in a cave.",
+    packCapacity: "How much weight of ore and finds you can carry out of a cave.",
     pestChance: "How likely pests are to arrive, against normal (×1).",
     mutationChance: "How likely mutations are to sprout, against normal (×1).",
 };
@@ -76,12 +82,18 @@ const STATS: StatDef[] = [
         "mending",
         "magicFind",
     ].map((id): StatDef => ({ id, group: "combat", base: combatBase(id) })),
+    { id: "fishingPower", group: "fishing", base: 0 },
     { id: "seaCreatureChance", group: "fishing", base: FISHING_BASE.seaCreatureChance },
     { id: "eelChance", group: "fishing", base: FISHING_BASE.eelChance },
     { id: "baitSaveChance", group: "fishing", base: FISHING_BASE.baitSaveChance },
     { id: "farmingFortune", group: "farming", base: 0 },
     { id: "pestChance", group: "farming", base: 1 },
     { id: "mutationChance", group: "farming", base: 1 },
+    { id: "foragingFortune", group: "foraging", base: 0 },
+    { id: "foragingFatigue", group: "foraging", base: 0 },
+    { id: "miningFortune", group: "mining", base: 0 },
+    { id: "packCapacity", group: "mining", base: MINING.run.pack.capacity },
+    { id: "lampLight", group: "mining", base: MINING.run.startLight },
 ];
 
 function itemModifiers(itemId: string, kind: "equipment" | "talisman"): StatModifier[] {
@@ -108,6 +120,7 @@ function sourcesOf(input: StatSheetInput): { label: string; modifiers: StatModif
             label: "Combat Level",
             modifiers: [{ stat: DAMAGE_DEALT_STAT, kind: "flat", value: input.combatLevel * GEO_COMBAT_DAMAGE_PER_LEVEL }],
         },
+        { label: "Meal", modifiers: input.mealModifiers ?? [] },
         { label: "Mayor", modifiers: input.globalModifiers },
     ];
 }

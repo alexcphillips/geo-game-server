@@ -1014,3 +1014,37 @@ describe("shared fights", () => {
         assert.equal(lost.state.outcome, "defeat");
     });
 });
+
+describe("cooldowns", () => {
+    const cooled = (): EngineContent => ({
+        ...content(),
+        cards: {
+            ...CARDS,
+            poke: { id: "poke", name: "Poke", skill: "combat", targets: "enemy", actions: [{ type: "attack", to: "other", amount: 1 }] },
+            smash: { id: "smash", name: "Smash", skill: "combat", targets: "enemy", cooldown: 2, actions: [{ type: "attack", to: "other", amount: 1 }] },
+        },
+    });
+    const tough = () =>
+        spider({ baseStats: { maxHealth: 500, attack: 1, speed: 1 }, moves: [{ id: "bite", name: "Bite", weight: 1, actions: [{ type: "attack", to: "other", amount: 1 }] }] });
+
+    it("keeps a card out for that many of the player's turns, then frees it", () => {
+        const c = cooled();
+        let { state } = createBattle([player({ hand: hand("smash", "poke") }), tough()], 1, c);
+        ({ state } = playCard(state, c, { cardInstanceId: "c0" }));
+        assert.equal(state.combatants[0]!.hand![0]!.cooldownLeft, 2);
+        assert.equal(canPlayCard(state, c, "c0"), false);
+        assert.throws(() => playCard(state, c, { cardInstanceId: "c0" }), /ready in 2 turns/);
+        ({ state } = playCard(state, c, { cardInstanceId: "c1" }));
+        assert.equal(canPlayCard(state, c, "c0"), false);
+        ({ state } = playCard(state, c, { cardInstanceId: "c1" }));
+        assert.equal(canPlayCard(state, c, "c0"), true);
+    });
+
+    it("counts a skipped turn", () => {
+        const c = cooled();
+        let { state } = createBattle([player({ hand: hand("smash", "poke") }), tough()], 1, c);
+        ({ state } = playCard(state, c, { cardInstanceId: "c0" }));
+        ({ state } = skipTurn(state, c, "player", "clock"));
+        assert.equal(state.combatants[0]!.hand![0]!.cooldownLeft, 1);
+    });
+});

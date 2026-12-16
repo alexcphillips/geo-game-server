@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import {
-    GEO_FISHING_TIERS,
     GEO_FISHING_WATERS,
     GEO_PLACE_DESCRIPTION_MAX,
     GEO_PLACE_KINDS,
@@ -9,7 +8,6 @@ import {
     type GeoAdminCreatePlaceRequest,
     type GeoAdminPlacesResponse,
     type GeoAdminUpdatePlaceRequest,
-    type GeoFishingTier,
     type GeoFishingWater,
     type GeoPlaceKind,
     type GeoPlaceSettings,
@@ -56,15 +54,11 @@ function cleanSettings(kind: GeoPlaceKind, settings: unknown): GeoPlaceSettings 
     const { fishing } = settings as Record<string, unknown>;
     if (kind !== "fishing" || fishing === undefined || fishing === null) return {};
     if (typeof fishing !== "object" || Array.isArray(fishing)) throw AppError.badRequest("settings.fishing must be an object");
-    const { tier, water } = fishing as Record<string, unknown>;
-    if (tier !== undefined && !GEO_FISHING_TIERS.includes(tier as GeoFishingTier)) {
-        throw AppError.badRequest(`The fishing tier must be one of ${GEO_FISHING_TIERS.join(", ")}`);
-    }
+    const { water } = fishing as Record<string, unknown>;
     if (water !== undefined && !GEO_FISHING_WATERS.includes(water as GeoFishingWater)) {
         throw AppError.badRequest(`The water must be one of ${GEO_FISHING_WATERS.join(", ")}`);
     }
     const clean: NonNullable<GeoPlaceSettings["fishing"]> = {};
-    if (tier !== undefined) clean.tier = tier as GeoFishingTier;
     if (water !== undefined) clean.water = water as GeoFishingWater;
     return { fishing: clean };
 }

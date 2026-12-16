@@ -11,7 +11,7 @@ export const FIND_PLAYER = `
 
 /** The few per-player counts and settings kept on the player row. */
 export const FIND_PLAYER_STATE = `
-  SELECT talisman_bag_pages, lunchbox_slots, bait_slots, health, camp_latitude, camp_longitude, camp_set_at
+  SELECT talisman_bag_pages, lunchbox_slots, bait_slots, supply_slots, health, meal_item_id, meal_fights_left, camp_latitude, camp_longitude, camp_set_at
   FROM players WHERE id = ?;
 `;
 
@@ -108,6 +108,24 @@ export const USE_LAST_BAIT = `
 `;
 
 export const DELETE_BAIT_SLOT = `DELETE FROM bait WHERE player_id = ? AND slot = ?;`;
+
+export const FIND_SUPPLY_PACK = `SELECT slot, item_id, quantity FROM supply_pack WHERE player_id = ? ORDER BY slot;`;
+
+export const UPSERT_SUPPLY_SLOT = `
+  INSERT INTO supply_pack (player_id, slot, item_id, quantity) VALUES (?, ?, ?, ?)
+  ON CONFLICT (player_id, slot) DO UPDATE SET item_id = excluded.item_id, quantity = excluded.quantity;
+`;
+
+/** One packed supply used up in a cave. A supply is in one slot at most (supply_pack_one_slot_per_supply). */
+export const USE_SUPPLY = `
+  UPDATE supply_pack SET quantity = quantity - 1
+  WHERE player_id = ? AND item_id = ? AND quantity > 1
+  RETURNING slot;
+`;
+
+export const USE_LAST_SUPPLY = `DELETE FROM supply_pack WHERE player_id = ? AND item_id = ? AND quantity = 1 RETURNING slot;`;
+
+export const DELETE_SUPPLY_SLOT = `DELETE FROM supply_pack WHERE player_id = ? AND slot = ?;`;
 
 export const FIND_SKILL_XP = `SELECT skill, xp FROM skill_xp WHERE player_id = ?;`;
 
@@ -246,8 +264,21 @@ export const DELETE_PET_UPGRADE = `
   RETURNING inventory_id, item_id, to_item_id, pet, obtained_at, ready_at;
 `;
 
+export const FIND_FISH_LOG = `SELECT item_id FROM fish_log WHERE player_id = ?;`;
+
+/** Nothing comes back when that entry is filled already. */
+export const INSERT_FISH_LOG = `
+  INSERT INTO fish_log (player_id, item_id, turned_in_at) VALUES (?, ?, ?)
+  ON CONFLICT DO NOTHING
+  RETURNING item_id;
+`;
+
 /** ? 1 NULL is full health. */
 export const SET_HEALTH = `UPDATE players SET health = ? WHERE id = ?;`;
+
+export const SET_MEAL = `UPDATE players SET meal_item_id = ?, meal_fights_left = ? WHERE id = ?;`;
+
+export const USE_MEAL_FIGHT = `UPDATE players SET meal_fights_left = meal_fights_left - 1 WHERE id = ? AND meal_fights_left > 0;`;
 
 export const SET_CAMP = `UPDATE players SET camp_latitude = ?, camp_longitude = ?, camp_set_at = ? WHERE id = ?;`;
 

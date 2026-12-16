@@ -7,4 +7,6 @@ export default {
     icon: "coal-pile",
     description: "Burns hot and long. The smelter's favourite.",
     skill: "mining",
+    // PLACEHOLDER: pack weights until the starter-card smoke run.
+    weight: 1,
 } satisfies Material;

@@ -1,7 +1,9 @@
 import { z } from "zod";
-import { GEO_CHEST_TIERS, GEO_FARM_GROUNDS, GEO_FARM_SIZE, GEO_FARM_WEATHERS, GEO_FISHING_TIERS, GEO_LOADOUT_ACTIVITIES, GEO_MAX_SKILL_LEVEL, GEO_QUALITY_TIERS, GEO_WORLD_HABITAT_METRES, GEO_WORLD_HABITATS, GEO_WORLD_WATER_KINDS } from "@geo/shared";
+import { GEO_CHEST_TIERS, GEO_FARM_GROUNDS, GEO_FARM_SIZE, GEO_FARM_WEATHERS, GEO_FISH_TIMES, GEO_FISHING_ACTIVITIES, GEO_LOADOUT_ACTIVITIES, GEO_MAX_SKILL_LEVEL, GEO_QUALITY_TIERS, GEO_WORLD_HABITAT_METRES, GEO_WORLD_HABITATS, GEO_WORLD_WATER_KINDS } from "@geo/shared";
 import type { Action, Amount, Condition, EffectDef, StatModifier } from "../engine/engine.types";
 import { DUNGEON_ROOM_KINDS } from "../dungeons/dungeon-map";
+import { AXE_TAGS, FORAGING_FAMILIES, TREE_EVENTS, TREE_GROWTHS, TREE_PARTS, TREE_SHAPES, TREE_TRAITS } from "./foraging";
+import { EXCAVATION_CAPABILITIES, EXPOSURE_KINDS, MINING_CATEGORIES, CARD_SUPPLY_KINDS, TILE_MATERIALS, TILE_PHYSICS } from "./mining";
 import type * as M from "./models";
 
 /**
@@ -24,7 +26,7 @@ const fraction = z.number().min(0).max(1);
 const range = (lowest: number) => z.strictObject({ min: z.int().min(lowest), max: z.int().min(lowest) });
 
 export const RARITIES = ["common", "uncommon", "rare", "epic", "legendary"] as const;
-export const FISH_TRAITS = ["slippery", "linebreaker", "deepdiver"] as const;
+export const FISH_TRAITS = ["slippery", "linebreaker", "deepdiver", "skittish", "acrobat", "bulldog"] as const;
 export const FISH_INTENTS = ["run", "thrash", "dive", "rest", "jump"] as const;
 const Rarity = z.enum(RARITIES);
 
@@ -60,6 +62,7 @@ const ConditionSchema: z.ZodType<Condition, Condition> = z.lazy(() =>
         z.strictObject({ type: z.literal("foodHasTag"), tag: z.string() }),
         z.strictObject({ type: z.literal("damageElement"), element: z.string() }),
         z.strictObject({ type: z.literal("damageFromStatus"), status: z.string().optional() }),
+        z.strictObject({ type: z.literal("crit") }),
         z.strictObject({ type: z.literal("not"), condition: ConditionSchema }),
         z.strictObject({ type: z.literal("any"), conditions: z.array(ConditionSchema) }),
     ]),
@@ -158,10 +161,43 @@ const equipmentRules = {
 };
 
 /** A card: its rules and the item you own, in one file. The item's id is `card.<id>`. */
+const multiplier = z.number().min(0);
+const ForageStepSchema = z.discriminatedUnion("act", [
+    z.strictObject({
+        act: z.literal("damage"),
+        amount: z.number().min(0),
+        hits: count.optional(),
+        perNotch: z.number().min(0).optional(),
+        spendNotch: z.boolean().optional(),
+        knotty: multiplier.optional(),
+        fortunePerNotch: z.number().min(0).optional(),
+    }),
+    z.strictObject({ act: z.literal("notch"), amount: count }),
+    z.strictObject({ act: z.literal("take"), part: z.enum(TREE_PARTS), amount: count, knotty: multiplier.optional() }),
+    z.strictObject({ act: z.literal("freeBurl") }),
+    z.strictObject({ act: z.literal("tap") }),
+    z.strictObject({ act: z.literal("smoke"), turns: count }),
+    z.strictObject({ act: z.literal("harvest"), share: fraction.optional() }),
+    z.strictObject({ act: z.literal("honey"), cost: count }),
+    z.strictObject({ act: z.literal("wrap") }),
+    z.strictObject({ act: z.literal("rattle"), grubs: count }),
+    z.strictObject({ act: z.literal("watch"), turns: count }),
+    z.strictObject({ act: z.literal("inspect") }),
+]);
+
+const MiningFootprintSchema = z.discriminatedUnion("shape", [
+    z.strictObject({ shape: z.literal("self") }),
+    z.strictObject({ shape: z.literal("tile"), range: count }),
+    z.strictObject({ shape: z.literal("tunnel"), length: count, width: count }),
+    z.strictObject({ shape: z.literal("radius"), radius: count, range: z.int().min(0) }),
+    z.strictObject({ shape: z.literal("column"), length: count, range: z.int().min(0) }),
+]);
+
 const CardFile = z.strictObject({
     ...itemBase,
     skill: z.string().min(1),
     maxCharges: count,
+    cooldown: z.int().min(1).optional(),
     targets: z.enum(["enemy", "self"]),
     tags: z.array(z.string()).optional(),
     requiresWeapon: z
@@ -172,6 +208,37 @@ const CardFile = z.strictObject({
     actions: z.array(ActionSchema).default([]),
     effects: z.array(EffectSchema).optional(),
     finesse: z.enum(["raises", "lowers"]).optional(),
+    forage: z
+        .strictObject({
+            family: z.enum(FORAGING_FAMILIES),
+            fatigue: z.int(),
+            axeTag: z.enum(AXE_TAGS).optional(),
+            oncePerRun: z.boolean().default(false),
+            wildlife: z.boolean().default(false),
+            noise: z.int().min(0).optional(),
+            steps: z.array(ForageStepSchema).default([]),
+        })
+        .optional(),
+    mine: z
+        .strictObject({
+            category: z.enum(MINING_CATEGORIES),
+            light: z.int().min(0),
+            footprint: MiningFootprintSchema,
+            dig: z.enum(EXCAVATION_CAPABILITIES).optional(),
+            uses: z.enum(CARD_SUPPLY_KINDS).optional(),
+            reveal: z
+                .discriminatedUnion("what", [
+                    z.strictObject({ what: z.literal("all") }),
+                    z.strictObject({ what: z.literal("open") }),
+                    z.strictObject({ what: z.literal("vein"), tiles: z.int().min(1) }),
+                ])
+                .optional(),
+            only: z.literal("ore").optional(),
+            fortune: z.int().min(1).optional(),
+            leaves: z.literal("rubble").optional(),
+            ease: z.int().min(1).optional(),
+        })
+        .optional(),
 });
 
 const WeaponFile = z.strictObject({
@@ -202,7 +269,25 @@ const RodFile = z.strictObject({
         line: count,
         maxRarity: Rarity,
         maxTier: z.enum(GEO_QUALITY_TIERS).nullable(),
+        stretch: fraction.optional(),
     }),
+});
+
+const AxeFile = z.strictObject({
+    ...itemBase,
+    ...equipmentRules,
+    axe: z.strictObject({
+        tags: z.array(z.enum(AXE_TAGS)).min(1),
+        chop: z.int().min(0).default(0),
+        strip: z.int().min(0).default(0),
+        tap: z.int().min(0).default(0),
+    }),
+});
+
+const PickaxeFile = z.strictObject({
+    ...itemBase,
+    ...equipmentRules,
+    pickaxe: z.strictObject({ tier: count }),
 });
 
 const TalismanFile = z.strictObject({ ...itemBase, ...gearRules });
@@ -214,12 +299,15 @@ const MaterialFile = z.strictObject({
     compact: z
         .strictObject({ ratio: z.int().min(2) })
         .optional(),
+    weight: z.number().positive().default(1),
 });
 
 const FoodFile = z.strictObject({
     ...itemBase,
     stackSize: count.default(99),
     heal: z.int().min(1).optional(),
+    quick: z.boolean().optional(),
+    meal: z.strictObject({ ...gearRules, activity: z.enum(GEO_LOADOUT_ACTIVITIES).optional(), lasts: count.optional() }).optional(),
     tags: z.array(z.string()).optional(),
     actions: z.array(ActionSchema).default([]),
     effects: z.array(EffectSchema).optional(),
@@ -230,6 +318,20 @@ const BaitFile = z.strictObject({
     stackSize: count.default(99),
     scent: z.int().min(0),
     chum: z.boolean().optional(),
+});
+
+const SupplyFile = z.strictObject({
+    ...itemBase,
+    stackSize: count.default(99),
+    supply: z.discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("fuel"), light: count }),
+        z.strictObject({ kind: z.literal("charge"), capability: z.enum(EXCAVATION_CAPABILITIES), noise: z.int().min(0) }),
+        z.strictObject({ kind: z.enum(["rope", "ladder", "rail", "lift", "platform"]), length: count }),
+        z.strictObject({ kind: z.literal("torch") }),
+    ]),
+    skills: z
+        .array(z.strictObject({ skill: z.string().min(1), level: count }))
+        .optional(),
 });
 
 const MiscFile = z.strictObject({
@@ -298,7 +400,74 @@ const FishFile = z.strictObject({
     distance: z.int().min(1),
     moves: z.record(z.enum(FISH_INTENTS), z.number().min(0)),
     traits: z.array(z.enum(FISH_TRAITS)).default([]),
+    times: z.array(z.enum(GEO_FISH_TIMES)).default([]),
+    weather: z.array(z.enum(GEO_FARM_WEATHERS)).default([]),
+    baits: z.array(id).default([]),
     xp: z.int().min(0),
+});
+
+const layerShares = z.strictObject({ sapwood: fraction, heartwood: fraction });
+const colour = z.string().regex(/^#[0-9a-f]{6}$/i, "a colour like #6b4a33");
+
+const TreeFile = z.strictObject({
+    id,
+    name: z.string().min(1),
+    description: z.string(),
+    role: z.string().min(1),
+    weight: z.number().positive(),
+    integrity: count,
+    layers: layerShares.optional(),
+    logs: ItemAmount,
+    bark: ItemAmount,
+    branches: ItemAmount,
+    canopy: ItemAmount,
+    resin: z.int().min(0),
+    sapwood: ref,
+    heartwood: ref,
+    traitWeights: z.partialRecord(z.enum(TREE_TRAITS), z.number().min(0)).default({}),
+    growthWeights: z.partialRecord(z.enum(TREE_GROWTHS), z.number().min(0)).default({}),
+    xp: z.int().min(0),
+    art: z.strictObject({ shape: z.enum(TREE_SHAPES), trunk: colour, mark: colour, leaf: colour, fruit: colour }),
+});
+
+/** One pool of a chest: `rolls` weighted picks from `entries`. */
+const ChestPoolSchema = z.strictObject({
+    rolls: range(0),
+    entries: z.array(z.strictObject({ itemId: ref, weight: z.number().positive(), quantity: range(1) })),
+});
+
+const CaveFile = z.strictObject({
+    id,
+    name: z.string().min(1),
+    description: z.string(),
+    role: z.string().min(1),
+    exposure: z.enum(EXPOSURE_KINDS),
+    bands: z
+        .array(
+            z.strictObject({
+                name: z.string().min(1),
+                fromDepth: z.int().min(0),
+                exposure: z.number().min(0).default(0),
+                deposits: z
+                    .array(z.strictObject({ itemId: ref, weight: z.number().positive(), quantity: range(1), xp: z.int().min(0), tier: z.int().min(1).default(1), regrowHours: z.number().positive().optional() }))
+                    .min(1),
+                finds: z.array(z.strictObject({ itemId: ref, chance: fraction, opens: z.array(ChestPoolSchema).min(1) })).default([]),
+                ore: fraction.default(0.04),
+                loose: fraction.default(0),
+                water: fraction.default(0),
+            }),
+        )
+        .min(1),
+    entrance: ref,
+    setPieces: z.array(z.strictObject({ id: ref, weight: z.number().positive(), fromDepth: z.int().min(0) })).default([]),
+    depthChests: z.array(z.strictObject({ depth: z.int().min(1), pools: z.array(ChestPoolSchema).min(1) })).default([]),
+});
+
+const SetPieceFile = z.strictObject({
+    id,
+    name: z.string().min(1),
+    map: z.string().min(1),
+    mirror: z.boolean().default(true),
 });
 
 const CropFile = z.strictObject({
@@ -393,12 +562,6 @@ const PestFile = z.strictObject({
 
 const ChestTier = z.enum(GEO_CHEST_TIERS);
 
-/** One pool of a chest: `rolls` weighted picks from `entries`. */
-const ChestPoolSchema = z.strictObject({
-    rolls: range(0),
-    entries: z.array(z.strictObject({ itemId: ref, weight: z.number().positive(), quantity: range(1) })),
-});
-
 const EnemyFile = z.strictObject({
     id,
     name: z.string().min(1),
@@ -480,6 +643,8 @@ const VendorFile = z.strictObject({
     ),
     reforge: z.strictObject({ cost: z.record(Rarity, count) }).optional(),
     petUpgrades: z.boolean().optional(),
+    fish: z.boolean().optional(),
+    museum: z.boolean().optional(),
 });
 
 const ReforgeFile = z.strictObject({
@@ -524,6 +689,23 @@ const QuestFile = z.strictObject({
         coins: count.optional(),
         items: z.array(ItemAmount).optional(),
     }),
+});
+
+const SlayerFile = z.strictObject({
+    id,
+    name: z.string().min(1),
+    tiers: z
+        .array(
+            z.strictObject({
+                targets: z.array(ref).min(1),
+                kills: count,
+                boss: ref,
+                cost: count,
+                level: count,
+                xp: count,
+            }),
+        )
+        .min(1),
 });
 
 const DungeonRoomSchema = z.strictObject({
@@ -595,14 +777,20 @@ export const DATA_FOLDERS = {
     rings: RingFile,
     amulets: AmuletFile,
     rods: RodFile,
+    axes: AxeFile,
+    pickaxes: PickaxeFile,
     talismans: TalismanFile,
     materials: MaterialFile,
     food: FoodFile,
     bait: BaitFile,
+    supplies: SupplyFile,
     misc: MiscFile,
     pets: PetFile,
     "pet-items": PetItemFile,
     fish: FishFile,
+    trees: TreeFile,
+    caves: CaveFile,
+    "set-pieces": SetPieceFile,
     crops: CropFile,
     pests: PestFile,
     mutations: MutationFile,
@@ -618,6 +806,7 @@ export const DATA_FOLDERS = {
     "dungeon-layouts": DungeonLayoutFile,
     "room-styles": RoomStyleFile,
     quests: QuestFile,
+    slayer: SlayerFile,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -632,21 +821,25 @@ const FishingConfig = z.strictObject({
         seaCreatureChance: fraction,
     }),
     rarityWeight: byRarity(z.number().min(0)),
-    waterRarities: z.record(z.enum(GEO_FISHING_TIERS), z.array(Rarity).min(1)),
     rarityDifficulty: byRarity(z.number().positive()),
     rarityPower: byRarity(z.int().min(0)),
+    scentBoost: z.number().min(0),
+    activityBoost: z.record(z.enum(GEO_FISHING_ACTIVITIES), z.number().min(1)),
+    likedBait: z.number().min(1),
+    timesOfDay: z.record(z.enum(GEO_FISH_TIMES), z.int().min(0).max(23)),
     parTurns: byRarity(count),
     sellValue: byRarity(z.int().min(0)),
+    fillet: z.record(
+        z.enum(GEO_QUALITY_TIERS),
+        z.strictObject({ min: count, max: count }).refine(({ min, max }) => min <= max, "min can't be over max"),
+    ),
     tuning: z.strictObject({
         zoneLow: fraction,
         zoneHigh: fraction,
         tierThresholds: z.record(z.enum(GEO_QUALITY_TIERS), z.number().positive()),
         maxTurns: count,
     }),
-    seaCreatures: z.record(
-        z.enum(GEO_FISHING_TIERS),
-        z.array(z.strictObject({ enemyId: id, weight: z.number().positive() })),
-    ),
+    seaCreatures: z.array(z.strictObject({ enemyId: id, weight: z.number().positive() })),
 });
 
 const FarmingConfig = z.strictObject({
@@ -721,6 +914,95 @@ const StarterKitConfig = z.strictObject({
     handSkills: z.array(z.string()),
     lunchbox: z.array(ItemAmount),
     bait: z.array(ItemAmount),
+    supplies: z.array(ItemAmount),
+});
+
+const ForagingConfig = z.strictObject({
+    fatigue: count,
+    notch: z.strictObject({ max: count, damage: z.number().min(0) }),
+    strippedBark: z.strictObject({ below: z.int().min(0), bonus: z.number().min(0) }),
+    tap: z.strictObject({ perTurn: count }),
+    sapSurge: z.strictObject({ turns: count, multiplier }),
+    rotten: z.strictObject({ damage: multiplier, integrity: multiplier, eventChance: fraction }),
+    ancient: z.strictObject({ integrity: multiplier }),
+    sapRich: z.strictObject({ resin: multiplier, tap: count }),
+    fungus: z.strictObject({ growth: z.int().min(0), coveredGrowth: z.int().min(0) }),
+    canopyMax: z.number().min(1),
+    find: z.strictObject({ max: count, loud: count, animals: multiplier, deeper: z.strictObject({ sapwood: z.int().min(0), heartwood: z.int().min(0) }) }),
+    hive: z.strictObject({ honey: count, fruit: z.int().min(0) }),
+    grubs: z.strictObject({ growth: z.int().min(0), woodpeckerAfter: count }),
+    woodpecker: z.strictObject({ eats: count, drillTurns: count }),
+    squirrelTurns: count,
+    heartRot: z.strictObject({ damage: z.number().min(0) }),
+    glowcap: z.strictObject({ every: count, open: count }),
+    stash: z.strictObject({ per: count, pools: z.array(ChestPoolSchema).min(1) }),
+    honied: z.strictObject({ per: count, pools: z.array(ChestPoolSchema).min(1) }),
+    hollowLoot: z.array(ChestPoolSchema).min(1),
+    items: z.strictObject({ resin: ref, punkWood: ref, burl: ItemAmount }),
+    layers: layerShares,
+    savedTreeHours: z.number().positive(),
+    xp: z.record(z.string(), z.int().min(0)),
+    secondTraitChance: fraction,
+    eventChance: fraction,
+    traits: z.record(
+        z.enum(TREE_TRAITS),
+        z.strictObject({
+            name: z.string().min(1),
+            description: z.string(),
+            visible: z.boolean(),
+            clue: z.string(),
+            weight: z.number().min(0),
+            drops: z.array(z.strictObject({ itemId: ref, chance: fraction })).default([]),
+        }),
+    ),
+    growths: z.record(
+        z.enum(TREE_GROWTHS),
+        z.strictObject({
+            name: z.string().min(1),
+            description: z.string(),
+            itemId: ref.optional(),
+            quantity: z.int().min(0),
+            max: count,
+            harvestFatigue: z.int().min(0).default(0),
+            weight: z.number().min(0),
+        }),
+    ),
+    events: z.record(z.enum(TREE_EVENTS), z.strictObject({ name: z.string().min(1), warning: z.string(), description: z.string() })),
+});
+
+const MiningConfig = z.strictObject({
+    tiles: z.record(
+        z.enum(TILE_MATERIALS),
+        z.strictObject({ name: z.string().min(1), solid: z.boolean(), loose: z.boolean().default(false), unbreakable: z.boolean().default(false), physics: z.enum(TILE_PHYSICS) }),
+    ),
+    capabilities: z.record(
+        z.enum(EXCAVATION_CAPABILITIES),
+        z.strictObject({ name: z.string().min(1), description: z.string(), breaks: z.int().min(0), spares: z.boolean().default(false) }),
+    ),
+    exposure: z.record(z.enum(EXPOSURE_KINDS), z.strictObject({ name: z.string().min(1), description: z.string() })),
+    generation: z.strictObject({
+        chunkSize: z.int().min(8),
+        caverns: z.strictObject({ scale: z.number().positive(), share: fraction, clearRadius: z.number().min(0), fadeTiles: z.number().min(0) }),
+        tunnels: z.strictObject({ scale: z.number().positive(), share: fraction }),
+        patches: z.strictObject({ ore: z.number().positive(), loose: z.number().positive(), water: z.number().positive() }),
+        setPieceChance: fraction,
+    }),
+    run: z.strictObject({
+        startLight: count,
+        light: z.strictObject({ move: z.int().min(0), build: z.int().min(0) }),
+        ride: z.strictObject({ maxTiles: count }),
+        fall: z.strictObject({ safeTiles: z.int().min(0), damagePerTile: z.int().min(0) }),
+        pathSearchTiles: count,
+        walkUp: z.strictObject({ tiles: count }),
+        view: z.strictObject({ width: count, height: count }).refine((view) => view.width % 2 === 1 && view.height % 2 === 1, "view width and height must be odd"),
+        lamp: z.strictObject({ radius: count }),
+        torch: z.strictObject({ radius: count }),
+        physics: z.strictObject({ reach: count, maxUnsettled: count, hit: z.int().min(0) }),
+        exposure: z.strictObject({ max: count, recover: z.int().min(0), inGas: z.int().min(0), hpAtMax: z.int().min(0) }),
+        dark: z.strictObject({ hpPerTile: z.int().min(0) }),
+        pack: z.strictObject({ capacity: z.number().positive() }),
+        regrowHours: z.number().positive(),
+    }),
 });
 
 const WardrobeConfig = z
@@ -735,6 +1017,13 @@ const ElectionsConfig = z.strictObject({
     firstMayor: ref,
     candidates: count,
     minHours: z.number().min(0),
+});
+
+const CurationConfig = z.strictObject({
+    xp: byRarity(z.int().min(0)),
+    milestones: z
+        .array(z.strictObject({ logged: count, offers: z.array(z.strictObject({ tier: ChestTier, chance: fraction, pools: z.array(ChestPoolSchema) })).min(1) }))
+        .min(1),
 });
 
 const EconomyConfig = z.strictObject({
@@ -766,19 +1055,29 @@ const ChestTiersConfig = z.strictObject({
     tiers: z.array(z.strictObject({ id: ChestTier, name: z.string().min(1), cost: z.int().min(0) })),
 });
 
+const RiftConfig = z.strictObject({
+    walkMetres: z.number().positive(),
+    openHours: z.number().positive(),
+    nearMetres: z.number().positive(),
+});
+
 /** `data/config/<file>.ts`, each required. */
 export const CONFIG_FILES = {
     fishing: FishingConfig,
+    foraging: ForagingConfig,
+    mining: MiningConfig,
     farming: FarmingConfig,
     player: PlayerConfig,
     spawns: SpawnsConfig,
     "starter-kit": StarterKitConfig,
     elections: ElectionsConfig,
     economy: EconomyConfig,
+    curation: CurationConfig,
     weapons: WeaponsConfig,
     "chest-tiers": ChestTiersConfig,
     pets: PetsConfig,
     wardrobe: WardrobeConfig,
+    rift: RiftConfig,
 } as const;
 
 export type DataFolder = keyof typeof DATA_FOLDERS;
@@ -803,14 +1102,20 @@ const folderModels: { [K in DataFolder]: Same<z.input<(typeof DATA_FOLDERS)[K]>,
     rings: true,
     amulets: true,
     rods: true,
+    axes: true,
+    pickaxes: true,
     talismans: true,
     materials: true,
     food: true,
     bait: true,
+    supplies: true,
     misc: true,
     pets: true,
     "pet-items": true,
     fish: true,
+    trees: true,
+    caves: true,
+    "set-pieces": true,
     crops: true,
     pests: true,
     mutations: true,
@@ -826,19 +1131,24 @@ const folderModels: { [K in DataFolder]: Same<z.input<(typeof DATA_FOLDERS)[K]>,
     "dungeon-layouts": true,
     "room-styles": true,
     quests: true,
+    slayer: true,
 };
 const configModels: { [K in ConfigFile]: Same<z.input<(typeof CONFIG_FILES)[K]>, ConfigModelOf[K]> } = {
     fishing: true,
+    foraging: true,
+    mining: true,
     farming: true,
     player: true,
     spawns: true,
     "starter-kit": true,
     elections: true,
     economy: true,
+    curation: true,
     weapons: true,
     "chest-tiers": true,
     pets: true,
     wardrobe: true,
+    rift: true,
 };
 void folderModels;
 void configModels;
@@ -851,14 +1161,20 @@ export type ModelOf = {
     rings: M.Ring;
     amulets: M.Amulet;
     rods: M.Rod;
+    axes: M.Axe;
+    pickaxes: M.Pickaxe;
     talismans: M.Talisman;
     materials: M.Material;
     food: M.Food;
     bait: M.Bait;
+    supplies: M.Supply;
     misc: M.MiscItem;
     pets: M.Pet;
     "pet-items": M.PetItem;
     fish: M.Fish;
+    trees: M.TreeSpecies;
+    caves: M.CaveType;
+    "set-pieces": M.SetPiece;
     crops: M.Crop;
     pests: M.Pest;
     mutations: M.Mutation;
@@ -874,19 +1190,24 @@ export type ModelOf = {
     "dungeon-layouts": M.DungeonLayout;
     "room-styles": M.RoomStyle;
     quests: M.Quest;
+    slayer: M.SlayerLine;
 };
 
 /** Each config file's model. */
 export type ConfigModelOf = {
     fishing: M.FishingConfig;
+    foraging: M.ForagingConfig;
+    mining: M.MiningConfig;
     farming: M.FarmingConfig;
     player: M.PlayerConfig;
     spawns: M.SpawnsConfig;
     "starter-kit": M.StarterKitConfig;
     elections: M.ElectionsConfig;
     economy: M.EconomyConfig;
+    curation: M.CurationConfig;
     weapons: M.WeaponsConfig;
     "chest-tiers": M.ChestTiersConfig;
     pets: M.PetsConfig;
     wardrobe: M.WardrobeConfig;
+    rift: M.RiftConfig;
 };

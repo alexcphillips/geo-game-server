@@ -6,5 +6,5 @@ export default {
     rarity: "common",
     icon: "necklace",
     description: "One bead per kill, traditionally. This one's a start.",
-    effectText: ["Slayer XP +2%"],
+    modifiers: [{ stat: "slayerXp", kind: "percent", value: 0.02 }],
 } satisfies Talisman;

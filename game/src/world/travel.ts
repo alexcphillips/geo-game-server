@@ -45,10 +45,22 @@ export function advanceTravel(previous: Travel | null, here: GeoPoint, now: numb
         return elapsedMs > MAX_LEG_MS ? { ...fresh, bankedMetres: previous.bankedMetres } : previous;
     }
 
-    const kmh = elapsedMs > 0 ? metres / 1000 / (elapsedMs / 3_600_000) : Infinity;
-    const counts = elapsedMs <= MAX_LEG_MS && kmh <= TRAVEL_RULES.maxSpeedKmh;
-    const bankedMetres = Math.min(MAX_BANKED_METRES, previous.bankedMetres + (counts ? metres : 0));
+    const bankedMetres = Math.min(MAX_BANKED_METRES, previous.bankedMetres + legMetres(previous, here, now));
     return { ...fresh, bankedMetres };
+}
+
+/**
+ * The metres walked from the anchor to `here` that count as walking: 0 for
+ * GPS drift, a leg faster than a jog or one too long apart. Spawns and the
+ * daily rift both count walking by this.
+ */
+export function legMetres(previous: Travel | null, here: GeoPoint, now: number): number {
+    if (!previous) return 0;
+    const metres = distanceMetres(previous, here);
+    if (metres < TRAVEL_RULES.anchorMetres) return 0;
+    const elapsedMs = now - previous.at;
+    const kmh = elapsedMs > 0 ? metres / 1000 / (elapsedMs / 3_600_000) : Infinity;
+    return elapsedMs <= MAX_LEG_MS && kmh <= TRAVEL_RULES.maxSpeedKmh ? metres : 0;
 }
 
 /** Spends banked distance on up to `wanted` spawns: how many, and what's left. */

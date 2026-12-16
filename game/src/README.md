@@ -22,13 +22,15 @@ game/src/
 ├── combat/              loadout → combatants, loot rolls
 ├── world/               spawn rules, travel, the stat sheet, modifier maths (gear, pet, talismans, the mayor)
 ├── fishing/             fishing odds with every modifier, and the rod fishing Run's rules
+├── foraging/            the tree Run's rules: rolling a tree, steps, walking away and resuming (`treeProgress`)
+├── mining/              caves: seeded noise, chunk generation with set pieces, the changes a player makes; the cave Run (moving, falls, card plays, building and riding rails and lifts, exposure, leaving) and its physics tick
 ├── farming/             the farm's rules: cycles, crops, pests, mutations, structures, contests
 ├── dungeons/            dungeon maps: parse hand-drawn layouts, roll a run's map, check every roll; party vs member state
 ├── pets/                pet XP, levels, stats
 ├── data/                ALL game content, a .ts file each: cards, items, enemies, recipes, tuning (see data/README.md)
 ├── content/             loads data/, checks it, builds CONTENT (schemas in data.schema.ts); content-body.ts is GET /geo/content
 ├── modules/             rules and views that belong to one API area, beside the Worker module of the same name:
-│                        camp, quests, mayor, dungeons, vendors (`*.rules.ts`), farm and fishing views, request shapes
+│                        camp, quests, mayor, dungeons, vendors (`*.rules.ts`), farm, fishing, foraging and mining views, request shapes
 ├── lib/                 account rules (credentials.ts), request checks (validate.ts)
 └── dev/                 data:index, geo:data, geo:sell-values
 ```
@@ -86,10 +88,17 @@ food can't be sold, listed or crafted. In a Run, `POST …/turns` with
 `{ lunchboxSlot }` eats one, which takes the turn. The lunchbox can't be
 repacked mid-Run.
 
+A food marked `quick` doesn't take the turn, once a turn. A **camp meal**
+(`meal`) isn't packed: `POST /geo/me/meal` eats one at camp, replacing any
+meal in effect. It counts like gear for its `activity` (combat, mining,
+foraging or fishing) and lasts `lasts` uses of that activity: fights opened
+(fled ones and dungeon rooms included), cave trips, fresh trees or casts.
+Other activities neither read nor spend it.
+Dungeon bosses take a third of Burning's damage (`BOSS_EFFECTS`).
+
 Bait works the same way for fishing: a `consumable` with `bait` rules
-(PLACEHOLDER `scent`), packed into bait slots (`bait`, 1 slot to start,
-up to 4) through `PUT/DELETE /geo/me/bait/:slot`. Bait used to be cards;
-the old card rows went with a progress wipe (`wipe:geo`). Each cast takes one
+(`scent`), packed into bait slots (`bait`, 1 slot to start, up to 4) through
+`PUT/DELETE /geo/me/bait/:slot`. Each cast takes one
 from the first packed slot (a mayor's Bait Lover may save it). Bait is
 optional: with none packed, a cast is a bare hook that only hooks commons,
 never a sea creature, and never lands a quality catch.
@@ -136,16 +145,18 @@ the inventory is skipped when it's worn and left out when it's read. The
 loadout last worn or saved is active (`players.active_loadout`), and every
 equip and pet change saves into it. Wearing is refused mid-Run.
 
-Rods are held in the main hand, so fishing means wearing a fishing loadout.
-Auto-swap, free for everyone, wears the loadout tagged for `combat` or
-`fishing` as that starts, inside the Run's own transaction and before the
-gear is read: `openCombatRun` (spawns, dungeons, sea creatures),
-`startFishing` and each fishing step. Fishing falls back to the first
-loadout with a rod when none is tagged. `autoSwap` takes a
+Rods, axes and pickaxes are held in the main hand, so fishing, foraging or
+mining means wearing that loadout. Auto-swap, free for everyone, wears the loadout tagged
+for `combat`, `fishing`, `foraging` or `mining` as that starts, inside the Run's own
+transaction and before the gear is read: `openCombatRun` (spawns, dungeons,
+sea creatures), `startFishing` and each fishing step, `startForaging` and
+`startMining` (not their steps: the axe or pickaxe is fixed for the Run).
+Fishing falls back to the first loadout with a rod when none is tagged,
+foraging to the first with an axe, mining to the first with a pickaxe. `autoSwap` takes a
 `LoadoutTrigger` (activity, plus enemy and dungeon for fights) and
 `pickAutoLoadout` is the one place that chooses, where player-set rules
 ("entering this dungeon, wear X") would go. Extra slots are bought too. New
-players get the starter kit's loadouts (Combat, Fishing), already tagged.
+players get the starter kit's loadouts (Combat, Fishing, Foraging), already tagged.
 `npm run smoke:geo-wardrobe`.
 
 ## Fishing Runs
@@ -160,10 +171,19 @@ inventory with its fishing XP, in the same transaction as the step.
 
 A regular catch is a tradable `fish.<id>` material; a quality catch is a
 Soulbound `fish.<id>.<tier>` item (made from each `data/fish/` file), which vendors and
-the Market refuse. The water's tier is the app's word (the server has no map
-tiles), like the player's position. PLACEHOLDER: fish, cards, tier
-thresholds and the rod are first drafts; card rules are a switch on card id
-until the fishing engine additions make them data. `npm run smoke:geo-fishing`
+the Market refuse. At the Angler it's filleted into several regular fish, a rolled number
+(`fishing/fillet.ts`), which logs its fish × tier in the fish log (`fish_log`) the first time.
+
+Any water can bite any rarity: the rod alone caps it. What bites is rolled
+per cast (`biteWeights`): a fish bites only in its `times` (from the phone's UTC
+offset) and `weather` (the player's farm forecast); stronger bait `scent`
+favors rarer fish, and a fish's liked `baits` triple its odds. The spot's
+activity (`geoFishingActivity` in shared: calm to frenzied, rolled per place
+id and hour, and shown in the app) favors rarer fish again by `activityBoost`;
+it's taken when the Run opens and kept for the Run. The place id is the
+app's word (the server has no map tiles), like the player's position. The run view
+sends these `conditions` so the app can show what's biting. Fishing card
+rules are a switch on card id in `fishing-run.ts`, not data. `npm run smoke:geo-fishing`
 checks the whole loop.
 
 ## Dungeon runs
@@ -262,6 +282,15 @@ of a material into one "Compact" item, so a recipe can want 50,000 of
 something without the player carrying a 50,000 stack. That one field makes
 the compact item and its recipe; it's one-way, and worth what it holds.
 
+## The museum
+
+The Curator's museum (`museum/museum.ts`, Worker `modules/museum`) takes gear
+only (`kind: "equipment"`): the exact piece is stored and can be taken back
+unchanged. The first time each item id goes in, it's logged for good and
+gives Curation XP by rarity; logged counts crossing a milestone give a chest
+selection (`data/config/curation.ts`). Quality fish are a separate log, filled
+by filleting at the Angler, with no XP.
+
 ## Money and items
 
 Every coin movement writes a `coin_ledger` row, so a player's coins always
@@ -276,7 +305,7 @@ while worn, bagged or in a hand) before a listing or sale exists.
 
 An enemy with `chests` (`data/enemies/`) has a `chance` that a win gives
 a chest selection in place of its loot list; coins and XP come as usual. Each
-offer in it is a tier (`data/config/chest-tiers.json`: name and cost to open) with its
+offer in it is a tier (`data/config/chest-tiers.ts`: name and cost to open) with its
 own chance to be in the selection, and its own loot: pools of weighted
 entries, each pool rolled `rolls` times. At least one offer has chance 1 and
 every chest gives at least one item; the content index refuses anything else
@@ -285,9 +314,8 @@ at boot.
 Every chest is rolled at the win and saved in `chest_selections`, so
 nothing rerolls. The player opens one (`POST /geo/chests/:id/open`): its cost
 is spent, its items granted, and the rest are gone, their contents never
-sent to the app. Until then the selection is pending, through deaths too
-(`GET /geo/chests`). `assertCanOpenChests` is where a full overflow will
-refuse, once the inventory has a size.
+sent to the app. Unopened, the selection stays pending, through deaths too
+(`GET /geo/chests`).
 
 ## Global effects
 
@@ -297,6 +325,19 @@ does the maths (`mayorModifiers`, `ownModifiersFrom`); the Worker's
 office, and a rule reads its stat with `applyModifiers(base, modifiers,
 "eelChance")` over those plus the player's own gear and talismans. Combat stats reach every
 fight; `coinDrops`, `vendorPrices` and `voteWeight` are read by their rules.
+
+## The daily rift
+
+For players who live nowhere near a kind of place (a mine, water). Once a
+UTC day, after walking `config/rift.ts` `walkMetres` (counted like spawns'
+walking, `legMetres` in `world/travel.ts`, from the `/geo/world` poll), a
+player opens a spot of one skill where they stand (`POST /geo/rift`). It's
+an ordinary place of that kind for `openHours`, reach included, that only
+they see. The server opens it only near where it last saw them
+(`nearMetres`), so it can't be dropped across town; everything after that is
+the app's word, as for any place. Its id is per player and day, so foraging
+keeps one tree there and fishing rolls its activity from it. Walking is
+written every 100 m and at the goal, not every poll (`modules/rift`).
 
 ## Hand-made places
 

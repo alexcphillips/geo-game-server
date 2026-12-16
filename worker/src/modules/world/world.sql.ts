@@ -22,4 +22,6 @@ export const FIND_LIVE_SPAWN = `
   WHERE player_id = ? AND id = ? AND claimed_at IS NULL AND despawns_at > ?;
 `;
 
+export const MOVE_SPAWN = `UPDATE spawns SET latitude = ?, longitude = ? WHERE player_id = ? AND id = ?;`;
+
 export const CLAIM_SPAWN = `UPDATE spawns SET claimed_at = ? WHERE player_id = ? AND id = ?;`;

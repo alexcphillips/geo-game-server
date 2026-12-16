@@ -21,6 +21,7 @@ Plus the [fields every item has](../README.md#fields-every-item-has).
 | `rod.line` | whole number ≥ 1 | yes | Line strength: the Tension cap. The sweet zone scales with it. |
 | `rod.maxRarity` | `common` … `legendary` | yes | The rarest fish it can hook. A rarer bite re-rolls among the rarities it can (the water still limits them too). |
 | `rod.maxTier` | `bronze` `silver` `gold` `ruby`, or `null` | yes | The best quality it can land. `null`: never a quality catch. |
+| `rod.stretch` | 0–1 | no | The rarity just past `maxRarity` bites too, at this share of its weight (the starter rod's odd uncommon). Unset: 0. |
 | `modifiers` | list of [modifiers](../EFFECTS.md#modifiers) | no | Stats while worn. |
 | `effects` | list of [effects](../EFFECTS.md#effects-when-x-if-y-maybe-do-z) | no | Procs and passives while worn. |
 | `unlocksCards` | list of card ids | no | Cards only usable while this is worn. |
