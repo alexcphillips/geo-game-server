@@ -8,5 +8,5 @@ export default {
     icon: "log",
     description: "Pale, light timber. Burns fast and hot.",
     skill: "foraging",
-    sellValue: 12,
+    sellValue: 3,
 } satisfies Material;

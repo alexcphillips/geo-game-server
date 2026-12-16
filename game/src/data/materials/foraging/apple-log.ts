@@ -8,5 +8,5 @@ export default {
     icon: "log",
     description: "Small, knotty fruitwood with a sweet smoke.",
     skill: "foraging",
-    sellValue: 12,
+    sellValue: 3,
 } satisfies Material;
